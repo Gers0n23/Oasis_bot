@@ -1,0 +1,16 @@
+# Dependencias del proyecto Oasis Bot.
+# Se mantienen deliberadamente livianas (sin dependencias de pago) para
+# preservar el principio de costo operativo ~$0 (ver Docs/desarrollo_tecnico.md §1).
+
+# --- Aprovisionamiento (scripts/) y acceso a Google Workspace ---
+google-api-python-client>=2.140.0
+google-auth>=2.34.0
+google-auth-oauthlib>=1.2.1
+google-auth-httplib2>=0.2.0
+
+# --- Backend (se irá completando en las historias de Fase 2: F2.1-F2.5) ---
+# fastapi
+# uvicorn[standard]
+# google-cloud-firestore
+# anthropic
+# httpx

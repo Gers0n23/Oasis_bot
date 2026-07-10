@@ -1,0 +1,21 @@
+# Entornos virtuales
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+
+# Credenciales y secretos (NUNCA se commitean)
+scripts/.credenciales/
+credentials.json
+client_secret*.json
+token_negocio.json
+*.token.json
+service_account*.json
+.env
+
+# Artefactos de IDE / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

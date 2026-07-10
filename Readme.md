@@ -72,5 +72,6 @@ El sistema se rige bajo el principio de **costo operativo mensual mínimo (~$0 U
 
 ## 📄 Documentación del Proyecto
 
-*   **Plan de Contexto Inicial:** Detalle del negocio, flujos operativos y guías de formalización tributaria en [contexto_proyecto_arriendo_piezas.md](file:///c:/Users/gcordero/Documents/Github/Oasis_bot/Docs/contexto_proyecto_arriendo_piezas.md).
+*   **Diseño técnico:** Arquitectura, modelo de datos, tools del agente y plan de pruebas en [desarrollo_tecnico.md](file:///c:/Users/gcordero/Documents/Github/Oasis_bot/Docs/desarrollo_tecnico.md).
+*   **Contexto de negocio:** Detalle del negocio, flujos operativos y guías de formalización tributaria en [negocio_arriendo_piezas.md](file:///c:/Users/gcordero/Documents/Github/Oasis_bot/Docs/negocio_arriendo_piezas.md).
 *   **Plan de Implementación Técnica:** Roadmap detallado y especificación de archivos modificados en [implementation_plan.md](file:///C:/Users/gcordero/.gemini/antigravity/brain/1fcfcc9e-5a2f-4b53-b289-a077d5e12ff7/implementation_plan.md).
