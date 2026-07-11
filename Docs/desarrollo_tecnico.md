@@ -211,8 +211,214 @@ Un único archivo: **`BD - Arriendo de Piezas`**, con las siguientes hojas. **No
 - `setup_sheets.py` — crea `BD - Arriendo de Piezas` completo según §3.2 (hojas, encabezados, listas desplegables, protección de encabezados, siembra de campos de `Politicas`) y lo comparte con la service account. El esquema vive en un diccionario (`scripts/esquema_sheets.py`), para que las hojas de Fase 4 (`Leads`, `Clientes`, `Gastos`) se agreguen con una línea.
 
   > **Nota de implementación (F1.1):** `authorize.py`/`oauth_negocio.py` piden de una sola vez los scopes `spreadsheets`, `drive.file` (mínimo privilegio: solo ve/edita archivos creados por esta app, no todo el Drive) y `calendar` (se usará en F1.2), para no reautorizar entre scripts de aprovisionamiento. La protección de encabezados (`addProtectedRange`) se crea sin lista explícita de `editors`, lo que por defecto restringe la edición de esa fila a quien creó la protección (la cuenta del negocio vía OAuth) — evita ediciones accidentales sin bloquear a los dueños, que son esa misma cuenta. La hoja `FAQ` se siembra con una única fila *placeholder* marcada `TODO`, porque el contenido real depende de que el PO entregue las ~20 preguntas frecuentes reales del negocio (dependencia de datos, no de código).
+
+  > **Nota de implementación (F1.3):** el nombre del servicio de la API de Calendar en `gcloud`/Service Usage es `calendar-json.googleapis.com` (no `calendar.googleapis.com`); `setup_gcp.sh` lo habilita bajo ese nombre. La clave JSON de la service account se sube a Secret Manager con el nombre `GOOGLE_SERVICE_ACCOUNT_KEY` (convención en mayúsculas, consistente con `ANTHROPIC_API_KEY`/`DEEPSEEK_API_KEY`/`META_WA_TOKEN`/`VERIFY_TOKEN` de §4.2). El script es idempotente respecto a esa clave: si el secreto ya existe, no genera una clave nueva (evita acumular claves activas sin necesidad); rotarla es una acción explícita (`--forzar-rotacion-clave`, sube una versión nueva del secreto). Caso borde no cubierto por el diseño original: los secretos de API keys/tokens externos (Anthropic, DeepSeek, Meta, `VERIFY_TOKEN`) **no los crea `setup_gcp.sh`** aunque están en el alcance nominal de la tarjeta — su valor depende de credenciales que el PO obtiene fuera de GCP (F1.0/F2.1) y Secret Manager no permite un secreto sin al menos una versión (no se puede montar en Cloud Run vacío). El script solo verifica su existencia e imprime el comando exacto (`gcloud secrets create/versions add ... --data-file -`) para cuando el PO tenga el valor real.
 - `setup_calendars.py` — crea un calendario por pieza, lo comparte con la service account (ACL) y **escribe los `id_calendario` directamente en la hoja `Piezas`** (elimina el copy-paste manual más propenso a error).
+
+  > **Nota de implementación (F1.2):** el nombre del calendario sigue literalmente la convención de §3.3 punto 1 (`Pieza {id_pieza}`, ej. `Pieza P1`), no el campo `nombre` (más descriptivo) de la hoja `Piezas` — evita nombres largos en la UI de Calendar y hace la búsqueda de idempotencia exacta. Idempotencia en dos niveles: (1) por fila, una pieza que ya tiene `id_calendario` no vuelve a tocarse; (2) por si una corrida anterior creó el calendario pero no alcanzó a escribir el id de vuelta en Sheets (ej. el proceso se interrumpió a mitad de camino), el script busca primero por nombre exacto en `calendarList.list` antes de crear uno nuevo, así no duplica calendarios huérfanos. El permiso "Realizar cambios en eventos" de la UI de Calendar corresponde al rol `writer` de la API de ACL (`calendars.acl.insert`), análogo al permiso Editor de Drive usado en `setup_sheets.py`. Caso borde no cubierto por el diseño original: en esta etapa del proyecto la hoja `Piezas` puede estar vacía (el PO aún no cargó piezas reales, pendiente de F1.1) — el script lo detecta antes de listar calendarios y termina con un aviso, sin error, para que sea seguro ejecutarlo de prueba en cualquier momento.
 - `deploy.sh` — build \+ deploy a Cloud Run con el wiring de secretos (§4.2).
+
+**Backend real (carpeta `app/`, no `scripts/`):**
+
+> **Nota de implementación (F2.5):** `llm_service.py` (`app/`) implementa la
+> interfaz agnóstica de proveedor (`ProveedorLLM`, clase base abstracta con
+> un único método `invocar(system_prompt, mensajes, tools) -> RespuestaLLM`
+> en un formato neutro): `ProveedorAnthropic` (Claude Sonnet 5 y Claude
+> Haiku 4.5 -- mismo SDK `anthropic`, distinto `modelo`) y `ProveedorDeepSeek`
+> (SDK `openai` apuntando a `https://api.deepseek.com`, formato compatible
+> OpenAI). `crear_proveedor_llm()` selecciona la implementación según
+> `LLM_PROVIDER`, o un nombre explícito (pensado para que F2.8 instancie los
+> 3 proveedores en paralelo sin depender de la env var). Las tools de §4.3
+> (puntos 1-5) se definen una sola vez en formato neutro (`TOOLS_AGENTE`) y
+> `EjecutorTools` delega la ejecución real de los puntos 1-4 en
+> `GoogleService`; `escalar_a_humano` (punto 5) queda con un
+> `escalar_callback` inyectable, mismo patrón que `notificar_callback` de
+> `GoogleService.crear_prereserva` (F2.4) -- no hay todavía envío de
+> WhatsApp (F2.2) ni escritura en la hoja `Escalamientos`. El tope de gasto
+> LLM diario (§4.2) vive detrás de la interfaz `ContadorGastoDiario`; la
+> única implementación disponible en este entorno es
+> `ContadorGastoDiarioMemoria` (en memoria del proceso) -- **no es apta para
+> producción** en Cloud Run con `min-instances=0` porque cada instancia fría
+> reinicia el contador en cero; la implementación real con Firestore es un
+> pendiente explícito de infraestructura (probablemente F2.2 o una tarjeta
+> de infraestructura posterior), que se conecta por la misma interfaz sin
+> tocar `AgenteLLM`. Caso borde no cubierto por el diseño original: el
+> documento no especifica precios por modelo para estimar el costo de cada
+> invocación (necesario para alimentar el tope) -- se agregó una tabla de
+> referencia (`COSTO_USD_POR_MILLON_TOKENS`) con valores aproximados,
+> explícitamente marcada como estimación a calibrar con telemetría real
+> (hoja `Metricas_Modelos`, aún sin escritura implementada) cuando el PO
+> confirme tarifas vigentes. El filtro de `security_guard.py` (dirección
+> exacta, confirmaciones automáticas, F2.7) **no se implementa en esta
+> tarjeta**: `AgenteLLM.procesar_mensaje` deja un `TODO(F2.7)` explícito en
+> el punto exacto donde ese filtro debe conectarse antes de enviar la
+> respuesta a WhatsApp. El modo Copiloto A/B en paralelo (§4.5, F2.8)
+> tampoco se implementa; la interfaz de proveedor quedó diseñada para que
+> ese paralelismo sea trivial de agregar (instanciar 3 `AgenteLLM`, uno por
+> proveedor, y llamarlos con el mismo historial). Ver `app/README.md` para
+> el detalle completo.
+
+> **Nota de implementación (F2.6):** el prompt caching de Politicas/FAQ
+> (Componente 3) se agregó de forma **aditiva** sobre la interfaz de F2.5,
+> sin romper su compatibilidad: `ProveedorLLM.invocar()` gana un parámetro
+> opcional `contenido_cacheable` (`None` por defecto). `ProveedorAnthropic`
+> lo usa para armar `system` como una lista de bloques con el segundo
+> marcado `cache_control={"type": "ephemeral"}` (única forma que soporta el
+> SDK `anthropic` para caché de prompt); `ProveedorDeepSeek` simplemente lo
+> concatena al mensaje de sistema, sin ningún campo especial, porque su API
+> no expone un mecanismo de marcado explícito -- DeepSeek cachea
+> automáticamente, en su propio backend, el prefijo de contexto repetido
+> entre llamadas. `RespuestaLLM` gana `tokens_cache_creacion` y
+> `tokens_cache_lectura` (0 por defecto), tomados de
+> `usage.cache_creation_input_tokens`/`usage.cache_read_input_tokens` del
+> SDK de Anthropic cuando existen -- quedan disponibles para alimentar la
+> telemetría de `Metricas_Modelos` a futuro (no se escribe ahí en esta
+> tarjeta). `AgenteLLM` gana el parámetro opcional de constructor
+> `obtener_contenido_cacheable` (callable sin argumentos); sin él (valor por
+> defecto), el comportamiento es idéntico a F2.5 byte a byte, incluida la
+> ausencia de llamadas extra a `obtener_politicas_y_faq`. Decisión técnica
+> no cubierta explícitamente por el diseño original: cómo obtener el texto
+> a cachear sin acoplar `AgenteLLM` a `GoogleService` -- se resolvió con
+> `construir_contenido_cacheable_politicas_faq(ejecutor_tools)`, que
+> reutiliza la tool `obtener_politicas_y_faq` (ya cacheada con TTL ~5 min a
+> nivel de lectura de Sheets, F2.4) y devuelve `None` ante cualquier error
+> en vez de propagarlo, para que un problema de caché nunca tumbe la
+> conversación. Esta tarjeta no conecta el wiring real en producción (eso
+> ocurre cuando F2.2/F2.8 instancien `AgenteLLM` de verdad); deja el punto
+> de extensión listo y probado con dobles.
+
+> **Nota de implementación (F2.7):** `security_guard.py` (`app/`) implementa
+> la red de seguridad determinística de la "Regla de oro" (§4.3) sobre el
+> texto de salida del agente, standalone (no depende de F2.1/F2.2/F2.3,
+> todavía en Backlog): `GuardiaSeguridad.filtrar_respuesta(texto) -> str`
+> aplica dos filtros y, si alguno dispara, bloquea el texto completo del
+> LLM (nunca una versión editada a medias), lo reemplaza por un mensaje fijo
+> de escalamiento y ejecuta un `escalar_callback` inyectable (mismo patrón
+> que `notificar_callback` de `GoogleService.crear_prereserva`, F2.4, y
+> `escalar_callback` de `EjecutorTools`, F2.5). (1) *Dirección exacta*: la
+> fuente de verdad es el valor real de `Politicas.direccion_exacta` (no un
+> regex genérico de detección de direcciones), comparado de forma literal,
+> case-insensitive y tolerante a espacios repetidos; `ubicacion_referencial`
+> nunca se filtra (sí se puede mencionar). (2) *Confirmación indebida de
+> reserva*: lista acotada de patrones literales en español chileno (ej.
+> "reserva confirmada", "confirmo tu reserva") -- red de seguridad para
+> cuando el LLM falla la regla 2 del system prompt (§4.4), no un
+> clasificador de intención. Caso borde no cubierto por el diseño original,
+> encontrado al escribir las pruebas: el valor semilla de
+> `Politicas.direccion_exacta` en `scripts/esquema_sheets.py` ("solo se
+> entrega con reserva confirmada") es en sí mismo texto instructivo, no una
+> dirección real -- si el filtro de dirección lo tratara como secreto,
+> bloquearía cualquier mensaje legítimo del agente que explique esa
+> política (falso positivo). `GuardiaSeguridad` ignora explícitamente ese
+> placeholder conocido (`VALOR_PLACEHOLDER_DIRECCION_EXACTA`): mientras el
+> PO no cargue la dirección real de cada pieza, el filtro de dirección
+> exacta queda inactivo (no hay secreto que proteger todavía) y solo actúa
+> el filtro de confirmación. Además, esa misma frase semilla contiene
+> literalmente "reserva confirmada", por lo que si el agente la repite tal
+> cual SÍ dispara (correctamente) el filtro de confirmación indebida -- es
+> un efecto colateral esperado, no un bug, documentado con una prueba
+> dedicada. Pendiente explícito: `AgenteLLM.procesar_mensaje`
+> (`app/llm_service.py`) todavía NO invoca `security_guard.py` -- el
+> `TODO(F2.7)` sigue ahí a propósito; esa integración (y la fuente real de
+> `direccion_exacta`, vía `GoogleService.obtener_politicas_y_faq()`) se hace
+> en la tarjeta que conecte el webhook end-to-end (F2.2) o en una
+> integración explícita posterior.
+
+> **Nota de implementación (F2.8, "Modo Copiloto A/B", §4.5):** nuevo
+> módulo `app/copiloto_ab.py` con `ModoCopilotoAB` -- instancia, vía
+> `crear_agentes_comparativa_ab()`, un `AgenteLLM` por cada uno de los 3
+> modelos de la comparativa (Claude Sonnet 5, Claude Haiku 4.5, DeepSeek-V3,
+> los dos primeros comparten el proveedor `anthropic`), todos sobre el
+> mismo `GoogleService` y el mismo historial/mensaje, y entrega las 3
+> respuestas (`ComparacionCopilotoAB`) listas para revisión humana; nunca
+> responde al cliente por sí solo, tal como pide §4.5 para esta fase. Caso
+> borde no cubierto explícitamente por el diseño original: como las 3
+> respuestas se generan sobre la MISMA conversación, si el LLM decide
+> invocar `crear_prereserva`, ejecutarla de verdad 3 veces crearía 3
+> eventos de Calendar y 3 filas duplicadas en `Reservas` para una sola
+> consulta del cliente -- se resolvió agregando el parámetro aditivo
+> `EjecutorTools(simular_prereserva=True)` (`app/llm_service.py`), que
+> durante la comparativa devuelve un resultado simulado de esa tool
+> específica sin escribir nada real (las tools de solo lectura sí se
+> ejecutan de verdad, son idempotentes y ya están cacheadas). También de
+> forma aditiva, `AgenteLLM` gana `procesar_mensaje_detallado()` (mismo
+> ciclo de tool-calling que `procesar_mensaje`, que pasa a ser un
+> envoltorio delgado sobre este método, comportamiento idéntico para quien
+> ya lo usaba) para exponer la telemetría completa por conversación
+> (modelo, tokens de entrada/salida/caché, costo estimado, latencia total)
+> que necesita la hoja `Metricas_Modelos` (§3.2). Los 3 modelos se procesan
+> de forma SECUENCIAL, no en paralelo real (hilos/asyncio) -- decisión
+> deliberada de esta tarjeta por simplicidad (sin condiciones de carrera
+> sobre `GoogleService`/caché); Cloud Run con `min-instances=0` no impone
+> un requisito estricto de paralelismo real para mensajes de WhatsApp, y
+> paralelizar de verdad queda como cambio interno futuro si la latencia
+> total lo justifica. Quedan explícitamente pendientes, con `TODO` marcado
+> en el código: el envío real al WhatsApp del administrador (`TODO(F2.2)`,
+> sigue bloqueado por los pasos manuales del PO en Meta for Developers --
+> por ahora `notificar_callback` por defecto solo registra la comparación
+> con `logging`) y la escritura real en la hoja `Metricas_Modelos`
+> (`GoogleService` todavía no tiene un método `registrar_metrica_modelo`,
+> fuera de alcance de F2.4 y de esta tarjeta; `ComparacionCopilotoAB`/
+> `RespuestaComparativa` ya traen todos los campos necesarios para esa
+> fila). Ver `app/README.md` para el detalle completo.
+
+> **Nota de implementación (F2.9, "Modo autónomo supervisado + reversión
+> automática a Sonnet 5", §4.5):** nuevo módulo `app/modo_autonomo.py` con
+> `ModoAutonomoSupervisado` -- a diferencia del modo Copiloto A/B (F2.8,
+> que compara 3 modelos y nunca responde al cliente), aquí UN modelo (el
+> "modelo óptimo validado" de §4.5, por defecto Claude Haiku 4.5,
+> configurable) responde de verdad y de forma autónoma, con
+> `EjecutorTools` SIN `simular_prereserva` (prereservas reales) y con
+> `security_guard.py` (F2.7) integrado de punta a punta -- cada respuesta
+> pasa por `GuardiaSeguridad.evaluar` antes de considerarse final, algo
+> que `AgenteLLM.procesar_mensaje` todavía no hace por sí solo (su
+> `TODO(F2.7)` sigue pendiente para cuando exista el webhook, F2.2).
+>
+> El título de la tarjeta en el tablero exige "reversión automática a
+> Sonnet 5", mecanismo que este documento no detallaba -- se documenta
+> aquí la decisión técnica tomada (caso borde no cubierto explícitamente
+> por §4.5):
+>
+> - **Qué cuenta como fallo del modelo primario:** un error de proveedor
+>   (`AgenteLLM.procesar_mensaje_detallado` ya lo captura y devuelve el
+>   texto fijo `RESPUESTA_ERROR_LLM`, F2.5) o un bloqueo de
+>   `security_guard.py` (intento de revelar la dirección exacta o
+>   confirmar una reserva en firme). **Qué NO cuenta como fallo:** alcanzar
+>   el tope de gasto diario (§4.2, un corte de costo deliberado -- revertir
+>   a un modelo más caro sería contraproducente) ni que el modelo invoque
+>   `escalar_a_humano` (es el comportamiento correcto ante baja confianza,
+>   §4.5 punto 2).
+> - **Disyuntor con umbral configurable (por defecto 2 fallos
+>   CONSECUTIVOS, no 1):** un error transitorio aislado no debe tumbar el
+>   modelo primario más económico; un éxito resetea el contador
+>   (`EstadoCircuitoAutonomo`).
+> - **Reversión persistente, no autorreparable sola:** una vez activada,
+>   sigue en Sonnet 5 hasta `reiniciar_circuito()` -- pensado para que lo
+>   dispare un humano, en línea con "los dueños revisan la hoja
+>   Escalamientos y la tabla de telemetría a diario" (§4.5 punto 2); evita
+>   que el sistema oscile solo entre modelos sin que nadie se entere.
+> - **La reversión NO reintenta el mensaje que falló con Sonnet 5**: ese
+>   mensaje se responde con el texto de reemplazo ya seguro
+>   (`RESPUESTA_ERROR_LLM` o el mensaje fijo de `GuardiaSeguridad`); la
+>   reversión rige desde el próximo mensaje. Motivo: si el fallo ocurrió
+>   después de que el modelo primario ya ejecutó `crear_prereserva` de
+>   verdad, reintentar el ciclo completo con otro modelo podría duplicar la
+>   fila en `Reservas`/el evento de Calendar -- mismo riesgo que F2.8 evitó
+>   con `simular_prereserva`, pero aquí no hay forma segura de "simular"
+>   sin dejar de ser autónomo.
+>
+> `crear_agentes_modo_autonomo()` reutiliza `MODELOS_COMPARATIVA_AB`
+> (F2.8) para no duplicar identificadores de modelo/proveedor; el modelo
+> de respaldo queda fijo en Claude Sonnet 5 por diseño explícito de esta
+> tarjeta. Pendientes explícitos, mismo patrón que F2.4/F2.5/F2.7/F2.8:
+> `notificar_reversion_callback` por defecto solo registra con `logging`
+> (`TODO(F2.2)`, WhatsApp del admin sigue bloqueado por el PO) y
+> `ResultadoAutonomo.resultado_llm` ya trae todos los campos que necesita
+> la hoja `Metricas_Modelos` para su fila, pendiente de
+> `GoogleService.registrar_metrica_modelo(...)` (tarjeta posterior). Ver
+> `app/README.md` para el detalle completo.
+
+> **Nota de implementación (F2.4):** `google_service.py` (`app/`) implementa el acceso a datos de las tools 1-4 de §4.3 con la **service account** (no el OAuth de `scripts/`), con `CacheTTL` (`app/cache.py`) de ~5 min para `Piezas`/`Politicas`/`FAQ` según lo pedido en §4.2. Caso borde no cubierto por el diseño original: el documento dice que "los meses de temporada alta se definen en `Politicas`" (§3.2, columna `tarifa_temporada_alta` de `Piezas`), pero el esquema de `Politicas` (`scripts/esquema_sheets.py`) no tiene un campo para esos meses. Es una decisión de negocio pendiente (qué meses son y cómo se listan), no de código, así que `consultar_disponibilidad`/`crear_prereserva` **no aplican `tarifa_temporada_alta` todavía**: solo alternan entre `tarifa_noche` y `tarifa_finde` (si el rango incluye una noche de viernes o sábado). Cuando el PO defina el campo de temporada alta, se agrega a `esquema_sheets.py` y a la selección de tarifa. La notificación a los dueños por WhatsApp y la actualización de `Leads`/`Clientes` en `crear_prereserva` (§4.3 punto 4) quedan explícitamente fuera de esta tarjeta — dependen de F2.2 (envío de WhatsApp) y de F4.1/F4.2 (Fase 4); se dejó un parámetro `notificar_callback` opcional como punto de extensión. Ver `app/README.md` para el layout completo del backend.
 
 **Lo que permanece manual sí o sí (y por qué):**
 
@@ -426,6 +632,135 @@ La nueva ley chilena de protección de datos personales entra en vigencia el **1
 | F4.6 | Reactivación/campañas \+ reglas de precio \+ alerta pieza fría | Ocupación marginal e ingreso por noche |
 
 Las mejoras técnicas de robustez (idempotencia, caché, tope de gasto — §4.2) **no son Fase 4**: se implementan dentro de las tarjetas F2.x correspondientes (F2.2, F2.4 y F2.5).
+
+---
+
+## 6.7 FASE 5 — Web App de gestión (Google Apps Script)
+
+> Objetivo: que los dueños (no expertos) dejen de editar `BD - Arriendo de Piezas` directamente y operen a través de una "máscara" con formularios, validaciones e integridad referencial. Reutiliza el mismo Sheets/Calendar/Drive/Gmail — mantiene el principio de costo ≈ $0. No reemplaza al agente conversacional de Fase 4; es un canal adicional para tareas que se hacen mejor con una pantalla que por WhatsApp (cobros, recibos, revisión de clientes).
+
+**Decisión de tecnología**: Google Apps Script Web App (HTML Service), no AppSheet — control total sobre las reglas de integridad, sin depender de límites de precio de un producto no-code de terceros.
+
+**Decisión de diseño**: antes de construir cualquier pantalla se define un **sistema de estilo con Claude Design** (paleta, tipografía, componentes base). Ninguna pantalla definitiva se construye antes de que ese sistema esté listo. En paralelo (sin bloquear), se preparan **mockups de baja fidelidad ("de palitos")** de cada página para validar la interfaz y el flujo antes de invertir en el estilo final.
+
+**Acceso y permisos**: se revoca el acceso de Editor directo al Sheet para los dueños; la Web App corre con permisos de la cuenta de servicio y cada dueño se autentica con su cuenta Google personal (o cuenta compartida, a decidir). Toda acción queda en un log de auditoría (quién, qué, cuándo).
+
+**Reglas de integridad de datos (transversales a toda la app)**:
+
+- Cancelar, no borrar: ninguna acción elimina filas de `Reservas` o `Piezas`; solo cambia `estado` (p. ej. `cancelada`, `inactiva`).
+- Anti-huérfanos: no se puede referenciar un `id_pieza` inexistente ni desactivar una pieza con reservas `confirmada`/`prereserva` vigentes.
+- Columnas técnicas (`id_calendario`, `id_reserva`, timestamps) de solo lectura para el usuario.
+- Un pago solo puede avanzar `pagado_hasta`, nunca retrocederlo.
+
+**Módulos previstos**:
+
+1. **Máscara de Piezas/Políticas/FAQ**: formularios que reemplazan la edición directa de esas hojas, con las validaciones que hoy viven en listas desplegables de Sheets.
+2. **Bandeja de aprobación de Reservas**: lista de prereservas pendientes con acción confirmar/rechazar (equivalente humano de `confirmar_prereserva`, §6.1) y calendario visual por pieza (espejo de Google Calendar).
+3. **Módulo de alojamientos mensuales y recibos**: ficha de contrato (pieza, vigencia, `pagado_hasta`, mora), botón "Registrar pago" que genera un PDF con folio correlativo y lo envía por correo (`GmailApp`) o WhatsApp (Cloud API), y trazabilidad en dos estados: recibo enviado → recibo confirmado por el arrendatario. El PDF indica explícitamente que es un **comprobante interno, no un documento tributario** (la boleta SII es responsabilidad de Fase 0/F0.4 del Product Owner; ambos documentos pueden coexistir).
+4. **Vista de clientes (CRM)**: lista de `Clientes` ordenable por `num_estadias`/`fecha_ultima_estadia`/`etiqueta`, para decidir a quién ofertar o reactivar. La app solo prepara y aprueba la lista; el envío real de campañas sigue las reglas de plantilla "marketing" de Meta y consentimiento de la Ley 21.719 (§6.5) — la app no dispara mensajes por sí sola.
+5. **Dashboard**: ocupación %, ingresos/gastos/neto por pieza y canal (mismos datos que el reporte de §6.2), y gasto/latencia de LLM por modelo (`Metricas_Modelos`, ligado a la comparación A/B de F2.8).
+
+**Orden sugerido**: (1) sistema de estilo Claude Design + mockups de palitos en paralelo → (2) máscara de Piezas/Políticas/FAQ + reglas de integridad base → (3) bandeja de aprobación de Reservas + calendario visual → (4) módulo de alojamientos/recibos → (5) vista de clientes/CRM → (6) dashboard.
+
+> **Nota de implementación (F5.1, sistema de estilo)**: el código vive en
+> `webapp/` (proyecto Google Apps Script, HTML Service). `Estilos.html`
+> es la única fuente de verdad de los tokens de diseño (color cálido con
+> acento terracota `#D97757`, tipografía de sistema, espaciado,
+> radios, sombras) y de los componentes base (`oasis-*`: botones,
+> formularios, badges de estado, tarjetas, tablas, alertas); toda
+> página nueva la incluye con el helper `incluir('Estilos')` de
+> `Codigo.gs`, patrón oficial de Apps Script para reusar HTML/CSS entre
+> páginas sin bundler. `GuiaDeEstilo.html` es la validación visual viva
+> del sistema. Los colores de los badges de estado están atados a los
+> valores reales de `estado` en Sheets (Reservas, Piezas, Leads, §3)
+> para que el mismo color signifique lo mismo en toda la Web App.
+> El PO resolvió (11-Jul-2026) que (a) el proyecto de Apps Script queda
+> **container-bound** al spreadsheet `BD - Arriendo de Piezas` (no
+> standalone) — sin conflicto, ya reflejado en `webapp/README.md` con
+> los pasos manuales exactos (crear el vínculo desde Extensiones → Apps
+> Script del spreadsheet real, `clasp push`, no automatizable sin sesión
+> de navegador interactiva de la cuenta del negocio). Y (b) cada dueño
+> debe autenticarse con su **propia cuenta Google personal**, sin una
+> cuenta compartida. Esto expuso un **conflicto técnico real** (el
+> manifiesto de Apps Script solo admite `MYSELF`/`DOMAIN`/`ANYONE`/
+> `ANYONE_ANONYMOUS`; `DOMAIN` no aplica sin Workspace y no existe un
+> valor nativo de "lista específica de cuentas @gmail.com" para la
+> *ejecución* del Web App), documentado con las dos únicas rutas reales
+> en `webapp/README.md`. El PO decidió (11-Jul-2026) la **Opción A**:
+> `appsscript.json` usa `webapp.access: ANYONE` (requiere cuenta Google
+> autenticada, no anónima — necesario para que `Session.getActiveUser()`
+> resuelva el correo) y `doGet` en `Codigo.gs` invoca
+> `verificarAcceso_()` antes de servir cualquier contenido, comparando
+> el correo del visitante contra la constante `CORREOS_AUTORIZADOS`
+> (array editable al inicio del archivo, fail-closed: lista vacía o
+> correo ausente/no listado deniega el acceso). La Opción B (migrar a
+> Google Workspace de bajo costo para habilitar `DOMAIN` nativamente)
+> queda descartada por romper el principio de costo ≈ $0. Pendiente
+> exclusivamente del PO: completar `CORREOS_AUTORIZADOS` con los
+> correos @gmail.com reales de los dueños (hoy vacía, placeholder) y
+> crear el vínculo container-bound real en el spreadsheet para poder
+> validar el control de acceso en vivo — ver `webapp/README.md`.
+>
+> **Cierre F5.1 — validación en vivo (11-Jul-2026)**: el PO creó el
+> vínculo container-bound real (Extensiones → Apps Script desde el
+> spreadsheet real), obtuvo el Script ID, habilitó la Apps Script API
+> en `script.google.com/home/usersettings` (paso inicialmente faltante,
+> sin el cual `clasp login`/`clasp push` fallan) y ejecutó `clasp push`
+> con éxito. Completó `CORREOS_AUTORIZADOS` en `webapp/Codigo.gs` con
+> `gerson.cordero.x@gmail.com` y `alojamiento.oasis.pa@gmail.com`, y
+> desplegó como Web App (Implementar → Nueva implementación →
+> Aplicación web, ejecutar como "Yo", acceso "Cualquier usuario").
+> Validación en vivo exitosa: el PO abrió la URL con su cuenta
+> autorizada y confirmó visualmente la Guía de Estilo completa (paleta
+> terracota, tipografía, botones, los 10 badges de estado, formulario,
+> tabla); el mecanismo de lista blanca fail-closed queda confirmado en
+> funcionamiento porque solo una cuenta autorizada pudo entrar (la
+> lógica de rechazo ya se había verificado por lectura de código).
+> `webapp/.clasp.json` (Script ID real) queda gitignored, no versionado.
+>
+> Durante esta validación se encontraron y corrigieron dos bugs reales,
+> relevantes como aprendizaje para F5.3+:
+> - **Bug 1 (navegación bloqueada por el sandbox de HTML Service)**:
+>   los enlaces `<a href="#">` del menú de navegación, combinados con
+>   `<base target="_top">`, disparaban un intento de navegación
+>   bloqueado por el navegador dentro del iframe sandboxeado de Apps
+>   Script Web Apps ("Unsafe attempt to initiate navigation... must be
+>   same-origin... javascript: url"), aterrizando en una pantalla en
+>   blanco de reautorización OAuth. Se corrigió reemplazando esos `<a>`
+>   (que hoy no llevan a ninguna pantalla real — esas llegan recién en
+>   F5.3–F5.7) por `<span>` puramente decorativos con la misma clase
+>   CSS (`webapp/GuiaDeEstilo.html`), y se agregó la clase
+>   `.oasis-link-demo` en `webapp/Estilos.html` para el caso demo de
+>   enlace sin navegación real. **Regla para F5.3+**: cualquier elemento
+>   de navegación real deberá usar `google.script.run`/formularios en
+>   vez de `<a href>` con fragmentos, o validar con cuidado la
+>   interacción de `target="_top"` con el sandboxing de HTML Service.
+> - **Bug 2 (submit implícito de formulario)**: los `<button>` de la
+>   Guía de Estilo no tenían `type="button"` explícito, lo que podía
+>   causar submit implícito de un formulario contenedor; se agregó
+>   `type="button"` a todos los botones.
+>
+> **Nota de implementación (F5.2, mockups de palitos)**: los wireframes
+> de baja fidelidad de las 6 pantallas viven en
+> [`mockups_f5_palitos.md`](mockups_f5_palitos.md), en diagramas ASCII
+> (sin color/tipografía/componentes — eso es exclusivo de F5.1), uno
+> por cada punto del "Orden sugerido" de arriba: 00 acceso y menú
+> principal, 01 Piezas/Políticas/FAQ, 02 bandeja de reservas +
+> calendario visual, 03 alojamientos y recibos, 04 clientes/CRM, 05
+> dashboard. Cada diagrama incluye notas de comportamiento numeradas
+> que fijan, antes de construir F5.3+, los puntos de diseño no triviales
+> ya decididos en este documento: `id_calendario` de solo lectura,
+> "marcar inactiva" en vez de eliminar (bloqueado si hay reservas
+> vigentes), quién ejecuta la confirmación de reserva (siempre humano,
+> nunca el bot), `pagado_hasta` monótono, folio correlativo de recibo
+> con dos estados (enviado → confirmado) y advertencia de "no es
+> documento tributario", exclusión de clientes `moroso`/`no_arrendar`
+> de la lista de reactivación, y que el dashboard reutiliza los mismos
+> datos del reporte de §6.2 sin agregar una fuente nueva. Cierra con un
+> resumen de las 4 reglas de integridad transversales ya declaradas
+> arriba, para que F5.3+ las tenga a la vista sin releer este
+> documento. No requiere validación en vivo (es documentación de
+> diseño, sin código ni infraestructura).
 
 ---
 

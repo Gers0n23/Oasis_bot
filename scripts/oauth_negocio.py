@@ -1,5 +1,5 @@
 """Credenciales OAuth de la cuenta del negocio, compartidas por los
-scripts de aprovisionamiento (`setup_sheets.py`, `setup_calendars.py`).
+scripts de aprovisionamiento (`setup_sheets.py` y `setup_calendars.py`).
 
 Modelo de dos credenciales (Docs/desarrollo_tecnico.md §3.5):
 
@@ -32,7 +32,7 @@ SCOPES: list[str] = [
     # drive.file: alcance mínimo -- solo archivos creados/abiertos por esta
     # app (crear el spreadsheet y compartirlo con la service account).
     "https://www.googleapis.com/auth/drive.file",
-    # Calendar completo: lo usará setup_calendars.py (F1.2) para crear un
+    # Calendar completo: lo usa setup_calendars.py (F1.2) para crear un
     # calendario por pieza y compartirlo (ACL) con la service account.
     "https://www.googleapis.com/auth/calendar",
 ]

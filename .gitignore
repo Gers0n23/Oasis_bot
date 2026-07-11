@@ -13,6 +13,8 @@ token_negocio.json
 *.token.json
 service_account*.json
 .env
+.clasprc.json
+.clasp.json
 
 # Artefactos de IDE / SO
 .vscode/

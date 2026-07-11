@@ -1,0 +1,365 @@
+<style>
+  /* =====================================================================
+     SISTEMA DE ESTILO "CLAUDE DESIGN" — Oasis Bot (Web App de gestión)
+     Historia F5.1 — Docs/desarrollo_tecnico.md §6.7
+
+     Paleta y tipografía inspiradas en el lenguaje visual cálido/neutro
+     de Claude (tonos crema/hueso + acento terracota), adaptadas al
+     negocio de arriendo de piezas. Este archivo es la ÚNICA fuente de
+     verdad de tokens de diseño de la Web App: toda pantalla nueva
+     (F5.3-F5.7) debe incluir este parcial vía include('Estilos') en vez
+     de declarar colores/tamaños propios.
+     ===================================================================== */
+
+  :root {
+    /* ---- Color: superficies y fondo ---- */
+    --color-fondo: #FAF9F5;             /* fondo general de la app, tono hueso/crema */
+    --color-fondo-secundario: #F0EEE6;  /* barras laterales, encabezados de tabla */
+    --color-superficie: #FFFFFF;        /* tarjetas, modales, formularios */
+    --color-borde: #E6E4DD;
+    --color-borde-fuerte: #D8D5CB;
+
+    /* ---- Color: texto ---- */
+    --color-texto-principal: #262624;   /* casi negro cálido, no negro puro */
+    --color-texto-secundario: #6A6862;
+    --color-texto-tenue: #96938C;
+    --color-texto-sobre-acento: #FFFFFF;
+
+    /* ---- Color: acento de marca (terracota/coral, tono "Claude") ---- */
+    --color-acento: #D97757;
+    --color-acento-hover: #C1613F;
+    --color-acento-suave: #F3E3DA;      /* fondo suave para resaltados/etiquetas */
+
+    /* ---- Color: estados semánticos del negocio ----
+       Coinciden con los valores reales de `estado` en Sheets
+       (Reservas: prereserva/confirmada/finalizada/cancelada;
+        Piezas: activa/mantención/inactiva; Leads: nuevo/cotizo/
+        en_espera/prereservo/perdido) para que el color siempre
+        signifique lo mismo en toda la app. */
+    --color-exito: #4F7942;         /* confirmada / activa / pagado */
+    --color-exito-suave: #E7EFE2;
+    --color-advertencia: #B9862F;   /* prereserva / en_espera / mora próxima */
+    --color-advertencia-suave: #F5EAD6;
+    --color-error: #C1440E;         /* cancelada / mora / perdido */
+    --color-error-suave: #F6E1D6;
+    --color-info: #3E6B99;          /* nuevo / cotizo / informativo */
+    --color-info-suave: #DEE9F2;
+    --color-neutro: #6A6862;        /* finalizada / inactiva / sin acción */
+    --color-neutro-suave: #EDECE7;
+
+    /* ---- Tipografía ----
+       Pila de sistema como base (costo $0, sin depender de red);
+       Inter como mejora progresiva si el navegador la carga. */
+    --fuente-base: "Inter", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --fuente-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+
+    --texto-xs: 12px;
+    --texto-sm: 13px;
+    --texto-base: 15px;
+    --texto-lg: 17px;
+    --texto-xl: 20px;
+    --texto-2xl: 26px;
+    --texto-3xl: 32px;
+
+    --peso-normal: 400;
+    --peso-medio: 500;
+    --peso-semi: 600;
+    --peso-negrita: 700;
+
+    --interlineado-ajustado: 1.25;
+    --interlineado-base: 1.5;
+
+    /* ---- Espaciado (escala base 4px) ---- */
+    --espacio-1: 4px;
+    --espacio-2: 8px;
+    --espacio-3: 12px;
+    --espacio-4: 16px;
+    --espacio-5: 24px;
+    --espacio-6: 32px;
+    --espacio-8: 48px;
+    --espacio-10: 64px;
+
+    /* ---- Radios de borde ---- */
+    --radio-sm: 6px;
+    --radio-md: 10px;
+    --radio-lg: 16px;
+    --radio-full: 999px;
+
+    /* ---- Sombras (tono cálido, no gris frío) ---- */
+    --sombra-sm: 0 1px 2px rgba(38, 38, 36, 0.06);
+    --sombra-md: 0 4px 12px rgba(38, 38, 36, 0.08);
+    --sombra-lg: 0 12px 32px rgba(38, 38, 36, 0.12);
+
+    /* ---- Transiciones ---- */
+    --transicion-rapida: 120ms ease;
+    --transicion-base: 200ms ease;
+  }
+
+  /* ---------------------------------------------------------------------
+     Base
+     --------------------------------------------------------------------- */
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--color-fondo);
+    color: var(--color-texto-principal);
+    font-family: var(--fuente-base);
+    font-size: var(--texto-base);
+    line-height: var(--interlineado-base);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4 {
+    margin: 0 0 var(--espacio-3) 0;
+    font-weight: var(--peso-semi);
+    line-height: var(--interlineado-ajustado);
+    color: var(--color-texto-principal);
+  }
+  h1 { font-size: var(--texto-3xl); }
+  h2 { font-size: var(--texto-2xl); }
+  h3 { font-size: var(--texto-xl); }
+  h4 { font-size: var(--texto-lg); }
+
+  p { margin: 0 0 var(--espacio-3) 0; color: var(--color-texto-secundario); }
+
+  a { color: var(--color-acento); text-decoration: none; }
+  a:hover { color: var(--color-acento-hover); text-decoration: underline; }
+
+  /* Estilo de enlace sin navegación real (demos/placeholders en HTML
+     Service de Apps Script — un <a href> con target="_top" dentro del
+     iframe sandboxeado puede disparar un intento de navegación bloqueado
+     por el navegador; para elementos puramente ilustrativos se usa un
+     <span> con esta clase en vez de un <a>). */
+  .oasis-link-demo { color: var(--color-acento); cursor: default; }
+
+  code, .oasis-mono {
+    font-family: var(--fuente-mono);
+    font-size: var(--texto-sm);
+  }
+
+  /* ---------------------------------------------------------------------
+     Layout de referencia
+     --------------------------------------------------------------------- */
+  .oasis-app {
+    display: flex;
+    min-height: 100vh;
+  }
+
+  .oasis-nav {
+    width: 240px;
+    flex-shrink: 0;
+    background: var(--color-fondo-secundario);
+    border-right: 1px solid var(--color-borde);
+    padding: var(--espacio-5) var(--espacio-4);
+  }
+
+  .oasis-nav__marca {
+    font-weight: var(--peso-semi);
+    font-size: var(--texto-lg);
+    margin-bottom: var(--espacio-5);
+  }
+
+  .oasis-nav__item {
+    display: block;
+    padding: var(--espacio-2) var(--espacio-3);
+    border-radius: var(--radio-sm);
+    color: var(--color-texto-secundario);
+    font-weight: var(--peso-medio);
+    margin-bottom: var(--espacio-1);
+  }
+  .oasis-nav__item:hover {
+    background: var(--color-superficie);
+    color: var(--color-texto-principal);
+    text-decoration: none;
+  }
+  .oasis-nav__item--activo {
+    background: var(--color-acento-suave);
+    color: var(--color-acento-hover);
+  }
+
+  .oasis-main {
+    flex: 1;
+    padding: var(--espacio-6) var(--espacio-8);
+    max-width: 1080px;
+  }
+
+  /* ---------------------------------------------------------------------
+     Tarjeta (card)
+     --------------------------------------------------------------------- */
+  .oasis-card {
+    background: var(--color-superficie);
+    border: 1px solid var(--color-borde);
+    border-radius: var(--radio-lg);
+    padding: var(--espacio-5);
+    box-shadow: var(--sombra-sm);
+  }
+
+  .oasis-card + .oasis-card { margin-top: var(--espacio-4); }
+
+  /* ---------------------------------------------------------------------
+     Botones
+     --------------------------------------------------------------------- */
+  .oasis-boton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--espacio-2);
+    font-family: inherit;
+    font-size: var(--texto-sm);
+    font-weight: var(--peso-medio);
+    padding: var(--espacio-2) var(--espacio-4);
+    border-radius: var(--radio-md);
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: background var(--transicion-rapida), border-color var(--transicion-rapida);
+  }
+  .oasis-boton:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .oasis-boton--primario {
+    background: var(--color-acento);
+    color: var(--color-texto-sobre-acento);
+  }
+  .oasis-boton--primario:hover:not(:disabled) { background: var(--color-acento-hover); }
+
+  .oasis-boton--secundario {
+    background: var(--color-superficie);
+    color: var(--color-texto-principal);
+    border-color: var(--color-borde-fuerte);
+  }
+  .oasis-boton--secundario:hover:not(:disabled) { background: var(--color-fondo-secundario); }
+
+  .oasis-boton--peligro {
+    background: var(--color-superficie);
+    color: var(--color-error);
+    border-color: var(--color-error);
+  }
+  .oasis-boton--peligro:hover:not(:disabled) { background: var(--color-error-suave); }
+
+  .oasis-boton--texto {
+    background: transparent;
+    color: var(--color-acento);
+    padding-left: var(--espacio-1);
+    padding-right: var(--espacio-1);
+  }
+  .oasis-boton--texto:hover:not(:disabled) { text-decoration: underline; background: transparent; }
+
+  /* ---------------------------------------------------------------------
+     Formularios
+     --------------------------------------------------------------------- */
+  .oasis-campo { margin-bottom: var(--espacio-4); }
+
+  .oasis-etiqueta {
+    display: block;
+    font-size: var(--texto-sm);
+    font-weight: var(--peso-medio);
+    color: var(--color-texto-secundario);
+    margin-bottom: var(--espacio-1);
+  }
+
+  .oasis-input, .oasis-select, .oasis-textarea {
+    width: 100%;
+    font-family: inherit;
+    font-size: var(--texto-base);
+    color: var(--color-texto-principal);
+    background: var(--color-superficie);
+    border: 1px solid var(--color-borde-fuerte);
+    border-radius: var(--radio-md);
+    padding: var(--espacio-2) var(--espacio-3);
+    transition: border-color var(--transicion-rapida), box-shadow var(--transicion-rapida);
+  }
+  .oasis-input:focus, .oasis-select:focus, .oasis-textarea:focus {
+    outline: none;
+    border-color: var(--color-acento);
+    box-shadow: 0 0 0 3px var(--color-acento-suave);
+  }
+  .oasis-input[readonly], .oasis-input:disabled {
+    background: var(--color-fondo-secundario);
+    color: var(--color-texto-tenue);
+  }
+
+  .oasis-ayuda {
+    font-size: var(--texto-xs);
+    color: var(--color-texto-tenue);
+    margin-top: var(--espacio-1);
+  }
+
+  .oasis-error-campo {
+    font-size: var(--texto-xs);
+    color: var(--color-error);
+    margin-top: var(--espacio-1);
+  }
+
+  /* ---------------------------------------------------------------------
+     Etiquetas de estado (badges) — reflejan estados reales de Sheets
+     --------------------------------------------------------------------- */
+  .oasis-badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--texto-xs);
+    font-weight: var(--peso-semi);
+    padding: 2px var(--espacio-2);
+    border-radius: var(--radio-full);
+    text-transform: none;
+    white-space: nowrap;
+  }
+  .oasis-badge--exito { background: var(--color-exito-suave); color: var(--color-exito); }
+  .oasis-badge--advertencia { background: var(--color-advertencia-suave); color: var(--color-advertencia); }
+  .oasis-badge--error { background: var(--color-error-suave); color: var(--color-error); }
+  .oasis-badge--info { background: var(--color-info-suave); color: var(--color-info); }
+  .oasis-badge--neutro { background: var(--color-neutro-suave); color: var(--color-neutro); }
+
+  /* ---------------------------------------------------------------------
+     Tablas
+     --------------------------------------------------------------------- */
+  .oasis-tabla {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--texto-sm);
+  }
+  .oasis-tabla th {
+    text-align: left;
+    font-weight: var(--peso-semi);
+    color: var(--color-texto-secundario);
+    background: var(--color-fondo-secundario);
+    padding: var(--espacio-2) var(--espacio-3);
+    border-bottom: 1px solid var(--color-borde);
+  }
+  .oasis-tabla td {
+    padding: var(--espacio-2) var(--espacio-3);
+    border-bottom: 1px solid var(--color-borde);
+    color: var(--color-texto-principal);
+  }
+  .oasis-tabla tr:last-child td { border-bottom: none; }
+  .oasis-tabla tr:hover td { background: var(--color-fondo-secundario); }
+
+  /* ---------------------------------------------------------------------
+     Alertas / banners
+     --------------------------------------------------------------------- */
+  .oasis-alerta {
+    display: flex;
+    gap: var(--espacio-3);
+    padding: var(--espacio-3) var(--espacio-4);
+    border-radius: var(--radio-md);
+    border: 1px solid transparent;
+    font-size: var(--texto-sm);
+    margin-bottom: var(--espacio-4);
+  }
+  .oasis-alerta--info { background: var(--color-info-suave); color: var(--color-info); }
+  .oasis-alerta--exito { background: var(--color-exito-suave); color: var(--color-exito); }
+  .oasis-alerta--advertencia { background: var(--color-advertencia-suave); color: var(--color-advertencia); }
+  .oasis-alerta--error { background: var(--color-error-suave); color: var(--color-error); }
+
+  /* ---------------------------------------------------------------------
+     Utilidades de espaciado (evitan estilos inline sueltos)
+     --------------------------------------------------------------------- */
+  .oasis-mt-1 { margin-top: var(--espacio-1); } .oasis-mt-2 { margin-top: var(--espacio-2); }
+  .oasis-mt-3 { margin-top: var(--espacio-3); } .oasis-mt-4 { margin-top: var(--espacio-4); }
+  .oasis-mb-1 { margin-bottom: var(--espacio-1); } .oasis-mb-2 { margin-bottom: var(--espacio-2); }
+  .oasis-mb-3 { margin-bottom: var(--espacio-3); } .oasis-mb-4 { margin-bottom: var(--espacio-4); }
+  .oasis-flex { display: flex; align-items: center; }
+  .oasis-flex-gap-2 { gap: var(--espacio-2); }
+  .oasis-flex-gap-3 { gap: var(--espacio-3); }
+  .oasis-texto-secundario { color: var(--color-texto-secundario); }
+  .oasis-texto-tenue { color: var(--color-texto-tenue); }
+</style>

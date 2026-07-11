@@ -8,9 +8,12 @@ google-auth>=2.34.0
 google-auth-oauthlib>=1.2.1
 google-auth-httplib2>=0.2.0
 
-# --- Backend (se irá completando en las historias de Fase 2: F2.1-F2.5) ---
+# --- Agente LLM agnóstico (F2.5, app/llm_service.py) ---
+anthropic>=0.40.0
+openai>=1.50.0
+
+# --- Backend (se irá completando en las historias de Fase 2: F2.1-F2.3) ---
 # fastapi
 # uvicorn[standard]
 # google-cloud-firestore
-# anthropic
 # httpx
