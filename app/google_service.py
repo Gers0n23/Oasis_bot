@@ -78,6 +78,7 @@ NOMBRE_HOJA_PIEZAS = "Piezas"
 NOMBRE_HOJA_POLITICAS = "Politicas"
 NOMBRE_HOJA_FAQ = "FAQ"
 NOMBRE_HOJA_RESERVAS = "Reservas"
+NOMBRE_HOJA_METRICAS_MODELOS = "Metricas_Modelos"
 
 MODALIDADES_VALIDAS = ("diaria", "mensual")
 
@@ -466,11 +467,16 @@ class GoogleService:
             .execute()
         )
 
-    # -- Sheets: escritura de fila en Reservas --------------------------------
-    def _agregar_fila_reservas(self, fila: list[str]) -> None:
+    # -- Sheets: escritura genérica de fila -----------------------------------
+    def _agregar_fila(self, nombre_hoja: str, fila: list[str]) -> None:
+        """Agrega `fila` al final de `nombre_hoja` (`values().append`, mismo
+        patrón para cualquier hoja de escritura -- `Reservas`,
+        `Metricas_Modelos`, etc.). Antes de F2.11 esto solo existía
+        hardcodeado para `Reservas` (`_agregar_fila_reservas`); se
+        generalizó para reutilizarlo en `registrar_metrica_modelo`."""
         self._sheets.spreadsheets().values().append(
             spreadsheetId=self._spreadsheet_id,
-            range=f"'{NOMBRE_HOJA_RESERVAS}'!A1",
+            range=f"'{nombre_hoja}'!A1",
             valueInputOption="RAW",
             insertDataOption="INSERT_ROWS",
             body={"values": [fila]},
@@ -567,7 +573,7 @@ class GoogleService:
             "prereserva",
             "",
         ]
-        self._agregar_fila_reservas(fila)
+        self._agregar_fila(NOMBRE_HOJA_RESERVAS, fila)
 
         prereserva = {
             "id_reserva": id_reserva,
@@ -587,3 +593,58 @@ class GoogleService:
             notificar_callback(prereserva)
 
         return prereserva
+
+    # -- Metricas_Modelos (F2.11) ---------------------------------------------
+    def registrar_metrica_modelo(
+        self,
+        fecha: "str | dt.datetime",
+        telefono: str,
+        modelo_usado: str,
+        latencia_segundos: float,
+        tokens_entrada: int,
+        tokens_salida: int,
+        costo_usd: float,
+        notas: str = "",
+    ) -> None:
+        """Agrega una fila a `Metricas_Modelos` (§3.2: `fecha | telefono |
+        modelo_usado | latencia_segundos | tokens_entrada | tokens_salida |
+        costo_usd | notas`), telemetría del LLM para el plan de pruebas A/B
+        (§4.5).
+
+        Tarjeta F2.11 -- cierra el pendiente `TODO(Metricas_Modelos)`
+        dejado explícitamente en `app/copiloto_ab.py` (F2.8) y
+        `app/modo_autonomo.py` (F2.9): `RespuestaComparativa` y
+        `ResultadoAutonomo.resultado_llm` ya traían todos estos campos,
+        solo faltaba este método de escritura. No cachea (igual que
+        `Reservas`): es una hoja de solo-escritura desde el punto de vista
+        del agente, cada fila es un evento de telemetría independiente.
+
+        `fecha` acepta un `datetime` (se serializa con `.isoformat()`) o un
+        `str` ya formateado, para no forzar al llamador a convertir."""
+        fecha_str = fecha.isoformat() if isinstance(fecha, dt.datetime) else str(fecha)
+        fila = [
+            fecha_str,
+            telefono,
+            modelo_usado,
+            str(latencia_segundos),
+            str(tokens_entrada),
+            str(tokens_salida),
+            str(costo_usd),
+            notas,
+        ]
+        self._agregar_fila(NOMBRE_HOJA_METRICAS_MODELOS, fila)
+
+    def obtener_metricas_modelos(self) -> list[dict[str, str]]:
+        """Lee todas las filas de `Metricas_Modelos` como lista de dicts
+        (mismo patrón que `_obtener_piezas`/`_obtener_faq`, pero SIN caché
+        TTL: a diferencia de Piezas/Politicas/FAQ, esta hoja crece con cada
+        conversación y su consumo previsto (F5.12, panel "Gasto LLM por
+        modelo" del dashboard) necesita datos frescos, no una lectura
+        potencialmente desactualizada hasta 5 min)."""
+        columnas = ESQUEMA_HOJAS[NOMBRE_HOJA_METRICAS_MODELOS].columnas
+        filas = self._leer_filas_hoja(NOMBRE_HOJA_METRICAS_MODELOS)
+        return [
+            self._fila_a_diccionario(columnas, fila)
+            for fila in filas
+            if fila and fila[0].strip()
+        ]

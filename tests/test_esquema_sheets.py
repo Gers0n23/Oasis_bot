@@ -62,10 +62,13 @@ def test_filas_semilla_calzan_con_cantidad_de_columnas():
 
 
 def test_piezas_estado_tiene_valores_del_documento_tecnico():
-    # Docs/desarrollo_tecnico.md §3.2: estado = activa / mantención.
+    # Docs/desarrollo_tecnico.md §3.2 y §6.7: estado = activa / mantención
+    # / inactiva. "inactiva" se agregó en F5.8 (Web App, regla de
+    # integridad "Marcar inactiva en vez de borrar", técnico §6.7).
     assert set(ESQUEMA_HOJAS["Piezas"].validaciones["estado"]) == {
         "activa",
         "mantencion",
+        "inactiva",
     }
 
 
@@ -89,3 +92,48 @@ def test_politicas_no_expone_direccion_exacta_real():
     # recordatorio, no una dirección real.
     valores = dict(ESQUEMA_HOJAS["Politicas"].filas_semilla)
     assert "solo se entrega" in valores["direccion_exacta"].lower()
+
+
+def test_multas_tiene_columnas_del_modelo_de_datos():
+    # F5.16.c (técnico §6.7): las multas son una entidad separada de los
+    # recibos/pagos, con su propia hoja y estados propios.
+    assert ESQUEMA_HOJAS["Multas"].columnas == [
+        "id_multa",
+        "id_reserva",
+        "id_pieza",
+        "fecha_registro",
+        "fecha_multa",
+        "monto",
+        "motivo",
+        "estado",
+        "registrado_por",
+        "fecha_pago",
+    ]
+
+
+def test_multas_estado_tiene_valores_del_documento_tecnico():
+    # Regla transversal "cancelar, no borrar" (técnico §6.7): una multa mal
+    # registrada se anula, nunca se elimina la fila.
+    assert set(ESQUEMA_HOJAS["Multas"].validaciones["estado"]) == {
+        "pendiente",
+        "pagada",
+        "anulada",
+    }
+
+
+def test_pagos_tiene_columnas_del_modelo_de_datos():
+    # Corrección de diseño sobre F5.16.b (probado en vivo por el PO):
+    # cada pago debe ser un registro individual y listable, no solo un
+    # acumulado en Reservas.pagado_hasta ni una nota de texto libre.
+    assert ESQUEMA_HOJAS["Pagos"].columnas == [
+        "id_pago",
+        "id_reserva",
+        "id_pieza",
+        "fecha_registro",
+        "fecha_pago",
+        "monto",
+        "cubre_desde",
+        "cubre_hasta",
+        "registrado_por",
+        "id_recibo_generado",
+    ]

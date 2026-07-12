@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= incluir('Estilos'); ?>
+  </head>
+  <body>
+    <!--
+      Corrección de diseño (11-Jul-2026, sesión posterior a F5.15/F5.16.a,
+      técnico §6.7): F5.15 había reemplazado esta pantalla por un acordeón
+      de contenido dentro de `Configuraciones.html`, malinterpretando el
+      feedback de UI/UX del PO. El PO aclaró que el desplegable debía vivir
+      en el SIDEBAR de navegación (`Navegacion.html`), no en el contenido —
+      "Piezas" y "Políticas y FAQ" debían seguir siendo páginas reales y
+      distintas. Esta pantalla queda restaurada como página propia
+      (`?pagina=piezas`); "Políticas y FAQ" se separó a su propio archivo
+      `PoliticasFaq.html` (mismo backend real de `PiezasServidor.gs`,
+      funciones `obtenerPoliticas`/`guardarPoliticas`/`obtenerFAQ`/
+      `agregarPreguntaFAQ`, sin duplicar servidor). Ver detalle en
+      `webapp/README.md` y en `Docs/desarrollo_tecnico.md`.
+
+      F5.3 — Máscara de Piezas. Ref.: Docs/desarrollo_tecnico.md
+      §6.7 (módulo 1) y §3.2 (modelo de datos real de la hoja Piezas).
+
+      F5.8 — Backend real: esta pantalla ya NO usa arreglos *_EJEMPLO.
+      Lee/escribe la hoja real "Piezas" vía `google.script.run` contra las
+      funciones de servidor de `webapp/PiezasServidor.gs` (que a su vez usa
+      SpreadsheetApp.getActiveSpreadsheet(), ya container-bound desde
+      F5.1). Cada escritura real queda en la hoja "Auditoria"
+      (webapp/Auditoria.gs, quién/qué/cuándo).
+
+      Reglas de integridad ya aplicadas en esta pantalla (técnico §6.7):
+      - `id_calendario` siempre readonly (nunca se envía al servidor).
+      - "Marcar inactiva" deshabilitado si la pieza tiene reservas
+        vigentes (prereserva/confirmada) — chequeo real contra la hoja
+        Reservas, ver `calcularReservasVigentesPorPieza_` en
+        PiezasServidor.gs.
+      - Los campos mostrados usan los NOMBRES REALES de columna del
+        modelo de datos (técnico §3.2): nombre, estado, tarifa_noche,
+        tarifa_finde, id_calendario, link_fotos, capacidad, tipo_cama,
+        bano, min_noches. El mockup de palitos (01) usaba
+        "tarifa_diaria"/"reglas_convivencia", que NO son nombres de
+        columna reales — se corrigen aquí a los del documento técnico.
+    -->
+    <div class="oasis-app">
+      <?!= incluir('Navegacion', {
+        paginaActiva: paginaActiva,
+        urlBase: urlBase,
+        correoActivo: correoActivo
+      }); ?>
+
+      <main class="oasis-main">
+        <div class="oasis-topbar">
+          <span class="oasis-topbar__titulo">Piezas</span>
+          <span class="oasis-topbar__subtitulo">Alta, ficha y opciones por pieza</span>
+        </div>
+        <div class="oasis-main__contenido">
+
+        <div id="alerta-piezas"></div>
+
+        <!-- Spinner de carga (corrección de UI, 11-Jul-2026): envuelve
+             lista + ficha porque ambas se pintan desde la misma respuesta
+             de obtenerPiezas(); se oculta en cargarPiezas() ya sea éxito
+             o error. -->
+        <div class="oasis-spinner-contenedor">
+          <div class="oasis-grid oasis-grid--lista-ficha">
+            <div class="oasis-lista-seleccion" id="lista-piezas">
+              <div class="oasis-lista-seleccion__titulo">Piezas</div>
+              <!-- Los <button> se generan por JS a partir de la respuesta real de google.script.run.obtenerPiezas() -->
+              <div class="oasis-lista-seleccion__pie">
+                <button class="oasis-boton oasis-boton--secundario" type="button" style="width:100%;" onclick="agregarPiezaDemo()">+ Agregar pieza</button>
+              </div>
+            </div>
+
+            <div class="oasis-card" id="ficha-pieza">
+              <!-- contenido generado por JS: pintarFicha() -->
+            </div>
+          </div>
+          <div class="oasis-spinner-overlay" id="spinner-piezas">
+            <div class="oasis-spinner"></div>
+          </div>
+        </div>
+
+        </div>
+      </main>
+    </div>
+
+    <script>
+      // ---------------------------------------------------------------
+      // F5.8 — Backend real. Todas las lecturas/escrituras pasan por
+      // google.script.run contra webapp/PiezasServidor.gs (que a su vez
+      // usa SpreadsheetApp.getActiveSpreadsheet()). No quedan arreglos
+      // *_EJEMPLO: `piezas` se llena con la respuesta real del servidor.
+      // ---------------------------------------------------------------
+      var piezas = [];
+      var piezaSeleccionada = null;
+
+      function mostrarError(mensaje) {
+        var caja = document.getElementById('alerta-piezas');
+        caja.innerHTML = '<div class="oasis-alerta oasis-alerta--error">' + mensaje + '</div>';
+      }
+
+      function mostrarAviso(mensaje) {
+        var caja = document.getElementById('alerta-piezas');
+        caja.innerHTML = '<div class="oasis-alerta oasis-alerta--info">' + mensaje + '</div>';
+      }
+
+      // --- Spinner de carga ---------------------------------------------
+      // Solo cubre la carga inicial (cargarPiezas), no las escrituras
+      // (guardar/crear/marcar inactiva) — esas mantienen su propio
+      // feedback vía mostrarAviso/mostrarError sin tapar la pantalla.
+      function ocultarSpinnerPiezas() {
+        document.getElementById('spinner-piezas').classList.add('oasis-spinner-overlay--oculto');
+      }
+
+      // --- Piezas -------------------------------------------------------
+
+      function cargarPiezas() {
+        google.script.run
+          .withSuccessHandler(function (piezasRecibidas) {
+            piezas = piezasRecibidas || [];
+            if (!piezaSeleccionada || !piezas.some(function (p) { return p.id_pieza === piezaSeleccionada; })) {
+              piezaSeleccionada = piezas.length > 0 ? piezas[0].id_pieza : null;
+            }
+            pintarListaPiezas();
+            pintarFicha();
+            ocultarSpinnerPiezas();
+          })
+          .withFailureHandler(function (error) {
+            document.getElementById('lista-piezas').querySelectorAll('.oasis-lista-seleccion__item').forEach(function (el) { el.remove(); });
+            document.getElementById('ficha-pieza').innerHTML = '<p>No se pudieron cargar las piezas.</p>';
+            mostrarError('Error al cargar piezas: ' + (error && error.message ? error.message : error));
+            ocultarSpinnerPiezas();
+          })
+          .obtenerPiezas();
+      }
+
+      function pintarListaPiezas() {
+        var contenedor = document.getElementById('lista-piezas');
+        var pie = contenedor.querySelector('.oasis-lista-seleccion__pie');
+        Array.prototype.slice.call(contenedor.querySelectorAll('.oasis-lista-seleccion__item')).forEach(function (el) { el.remove(); });
+        piezas.forEach(function (p) {
+          var boton = document.createElement('button');
+          boton.type = 'button';
+          boton.className = 'oasis-lista-seleccion__item' + (p.id_pieza === piezaSeleccionada ? ' oasis-lista-seleccion__item--activo' : '');
+          boton.onclick = function () { piezaSeleccionada = p.id_pieza; pintarListaPiezas(); pintarFicha(); };
+          var badgeClase = p.estado === 'activa' ? 'oasis-badge--exito' : 'oasis-badge--neutro';
+          boton.innerHTML = '<span>' + p.id_pieza + ' — ' + p.nombre + '</span>' +
+            '<span class="oasis-badge ' + badgeClase + '">' + p.estado + '</span>';
+          contenedor.insertBefore(boton, pie);
+        });
+      }
+
+      function pintarFicha() {
+        var pieza = piezas.filter(function (p) { return p.id_pieza === piezaSeleccionada; })[0];
+        var ficha = document.getElementById('ficha-pieza');
+        if (!pieza) { ficha.innerHTML = '<p>Selecciona una pieza (o crea la primera con "+ Agregar pieza").</p>'; return; }
+
+        var motivoBloqueo = pieza.reservasVigentes
+          ? 'No se puede desactivar: ' + pieza.id_pieza + ' tiene reservas prereserva/confirmada vigentes (regla de integridad, técnico §6.7).'
+          : '';
+
+        ficha.innerHTML =
+          '<h2>Ficha — ' + pieza.id_pieza + '</h2>' +
+          '<div class="oasis-grid oasis-grid--2">' +
+            campo('nombre', 'Nombre', pieza.nombre) +
+            selectorEstado(pieza.estado) +
+            campoNumerico('tarifa_noche', 'Tarifa noche (CLP)', pieza.tarifa_noche) +
+            campoNumerico('tarifa_finde', 'Tarifa fin de semana (CLP)', pieza.tarifa_finde) +
+            campoNumerico('capacidad', 'Capacidad', pieza.capacidad) +
+            campo('tipo_cama', 'Tipo de cama', pieza.tipo_cama) +
+            campo('bano', 'Baño', pieza.bano) +
+            campoNumerico('min_noches', 'Mínimo de noches', pieza.min_noches) +
+            campoReadonly('id_calendario', 'ID de calendario (solo lectura)', pieza.id_calendario) +
+            campo('link_fotos', 'Link de fotos', pieza.link_fotos) +
+          '</div>' +
+          (motivoBloqueo ? '<div class="oasis-alerta oasis-alerta--advertencia oasis-mt-3">' + motivoBloqueo + '</div>' : '') +
+          '<div class="oasis-flex oasis-flex-gap-3 oasis-mt-4">' +
+            '<button class="oasis-boton oasis-boton--primario" type="button" onclick="guardarPiezaClick()">Guardar cambios</button>' +
+            '<button class="oasis-boton oasis-boton--peligro" type="button" ' + (pieza.reservasVigentes ? 'disabled title="' + motivoBloqueo + '"' : 'onclick="marcarInactivaClick()"') + '>Marcar inactiva</button>' +
+          '</div>';
+      }
+
+      function campo(id, etiqueta, valor) {
+        return '<div class="oasis-campo">' +
+          '<label class="oasis-etiqueta" for="f-' + id + '">' + etiqueta + '</label>' +
+          '<input class="oasis-input" id="f-' + id + '" type="text" value="' + (valor === undefined || valor === null ? '' : valor) + '">' +
+          '</div>';
+      }
+
+      function campoNumerico(id, etiqueta, valor) {
+        return '<div class="oasis-campo">' +
+          '<label class="oasis-etiqueta" for="f-' + id + '">' + etiqueta + '</label>' +
+          '<input class="oasis-input" id="f-' + id + '" type="number" value="' + (valor === undefined || valor === null ? '' : valor) + '">' +
+          '</div>';
+      }
+
+      function campoReadonly(id, etiqueta, valor) {
+        return '<div class="oasis-campo">' +
+          '<label class="oasis-etiqueta" for="f-' + id + '">' + etiqueta + '</label>' +
+          '<input class="oasis-input" id="f-' + id + '" type="text" value="' + (valor === undefined || valor === null ? '' : valor) + '" readonly>' +
+          '</div>';
+      }
+
+      function selectorEstado(actual) {
+        // Valores reales (sin tilde) tal como quedó provisionado el
+        // desplegable en el spreadsheet (scripts/esquema_sheets.py);
+        // "inactiva" es la extensión de F5.8, ver PiezasServidor.gs.
+        var opciones = [
+          { valor: 'activa', etiqueta: 'activa' },
+          { valor: 'mantencion', etiqueta: 'mantención' },
+          { valor: 'inactiva', etiqueta: 'inactiva' }
+        ];
+        var html = '<div class="oasis-campo"><label class="oasis-etiqueta" for="f-estado">Estado</label>' +
+          '<select class="oasis-select" id="f-estado">';
+        opciones.forEach(function (o) {
+          html += '<option value="' + o.valor + '"' + (o.valor === actual ? ' selected' : '') + '>' + o.etiqueta + '</option>';
+        });
+        html += '</select></div>';
+        return html;
+      }
+
+      function guardarPiezaClick() {
+        if (!piezaSeleccionada) return;
+        var datos = {
+          id_pieza: piezaSeleccionada,
+          nombre: document.getElementById('f-nombre').value,
+          estado: document.getElementById('f-estado').value,
+          tarifa_noche: document.getElementById('f-tarifa_noche').value,
+          tarifa_finde: document.getElementById('f-tarifa_finde').value,
+          capacidad: document.getElementById('f-capacidad').value,
+          tipo_cama: document.getElementById('f-tipo_cama').value,
+          bano: document.getElementById('f-bano').value,
+          min_noches: document.getElementById('f-min_noches').value,
+          link_fotos: document.getElementById('f-link_fotos').value
+          // id_calendario deliberadamente NO se envía: columna
+          // read-only (técnico §6.7); el servidor la ignora igual aunque
+          // se enviara.
+        };
+        google.script.run
+          .withSuccessHandler(function (piezasActualizadas) {
+            piezas = piezasActualizadas || [];
+            pintarListaPiezas();
+            pintarFicha();
+            mostrarAviso('Pieza ' + piezaSeleccionada + ' guardada.');
+          })
+          .withFailureHandler(function (error) {
+            mostrarError('No se pudo guardar: ' + (error && error.message ? error.message : error));
+          })
+          .guardarPieza(datos);
+      }
+
+      function marcarInactivaClick() {
+        if (!piezaSeleccionada) return;
+        if (!confirm('¿Marcar ' + piezaSeleccionada + ' como inactiva?')) return;
+        google.script.run
+          .withSuccessHandler(function (piezasActualizadas) {
+            piezas = piezasActualizadas || [];
+            pintarListaPiezas();
+            pintarFicha();
+            mostrarAviso('Pieza ' + piezaSeleccionada + ' marcada como inactiva.');
+          })
+          .withFailureHandler(function (error) {
+            mostrarError('No se pudo desactivar: ' + (error && error.message ? error.message : error));
+          })
+          .marcarPiezaInactiva(piezaSeleccionada);
+      }
+
+      function agregarPiezaDemo() {
+        var idPieza = prompt('id_pieza de la nueva pieza (ej. P4):');
+        if (!idPieza) return;
+        var nombre = prompt('Nombre de la pieza:');
+        if (!nombre) return;
+        google.script.run
+          .withSuccessHandler(function (piezasActualizadas) {
+            piezas = piezasActualizadas || [];
+            piezaSeleccionada = idPieza;
+            pintarListaPiezas();
+            pintarFicha();
+            mostrarAviso('Pieza ' + idPieza + ' creada. id_calendario queda pendiente (scripts/setup_calendars.py o el PO a mano).');
+          })
+          .withFailureHandler(function (error) {
+            mostrarError('No se pudo crear la pieza: ' + (error && error.message ? error.message : error));
+          })
+          .crearPieza({ id_pieza: idPieza, nombre: nombre });
+      }
+
+      cargarPiezas();
+    </script>
+  </body>
+</html>

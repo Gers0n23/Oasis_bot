@@ -1,0 +1,231 @@
+<!--
+  Parcial de navegación, compartido por todas las pantallas de negocio
+  (F5.3-F5.7) y por la Guía de Estilo (F5.1). Sustituye a la pantalla
+  "00 — Acceso e inicio / Menú principal" de los mockups: no existe como
+  página aparte porque el acceso ya lo resuelve `verificarAcceso_()` en
+  `doGet` (ver Codigo.gs) y el "menú principal" de accesos directos es,
+  en la práctica, este mismo parcial (sidebar en escritorio, tab-bar
+  inferior en móvil — ambos bloques viven aquí y se muestran/ocultan
+  solo por media query en Estilos.html, sin JS salvo el toggle de los
+  grupos expandibles descrito más abajo).
+
+  Se incluye con `incluir('Navegacion', {...})` (no con la forma simple
+  `incluir('Estilos')`) porque necesita evaluar scriptlets: qué item
+  está activo y la URL real de cada página. La página que lo incluye
+  debe reenviar las variables que `doGet` le entregó, envolviendo la
+  llamada a `incluir` con el delimitador de scriptlet de salida sin
+  escape (signo de apertura + interrogación + admiración + igual) y
+  pasando un objeto con las claves paginaActiva, urlBase y correoActivo
+  — ver el uso real en el <div class="oasis-app"> de Piezas.html,
+  Dashboard.html, etc. para la sintaxis exacta.
+
+  IMPORTANTE: no pegar aquí el snippet de ejemplo con los delimitadores
+  reales de scriptlet (los cuatro caracteres "menor que", interrogación,
+  admiración, igual ... interrogación, mayor que) — Apps Script escanea
+  el texto crudo del archivo buscando esos delimitadores en TODA la
+  plantilla, sin entender comentarios HTML, así que un ejemplo de código
+  "documentativo" dentro de este mismo comentario se ejecutaría de
+  verdad en cada evaluate() y produciría un ReferenceError (paginaActiva
+  no está definida en el scope de ESTA plantilla) o una recursión
+  infinita — exactamente el bug que tuvo esta pantalla antes de este
+  comentario.
+
+  `incluir()` expone ese objeto completo como una única propiedad
+  `plantilla.datos` (ver Codigo.gs) — por eso aquí se lee `datos.xxx` en
+  vez de variables sueltas `paginaActiva`/`urlBase`/`correoActivo`.
+
+  Corrección de diseño (11-Jul-2026, técnico §6.7): F5.15/F5.16.a habían
+  colocado el desplegable pedido por el PO como acordeones de CONTENIDO
+  dentro de pantallas combinadas (`Configuraciones.html`,
+  `Alojamientos.html`). El PO aclaró que el desplegable debía vivir AQUÍ,
+  en el sidebar/tab-bar de navegación: "Configuraciones" y "Alojamientos"
+  pasan a ser ítems de MENÚ que, al hacer click, se expanden mostrando 2
+  sub-ítems cada uno, y cada sub-ítem navega a una página real y distinta:
+    - "Configuraciones" → "Políticas y FAQ" (`?pagina=politicas-faq`) y
+      "Piezas" (`?pagina=piezas`).
+    - "Alojamientos" → "Reservas por día" (`?pagina=reservas`) y
+      "Alojamientos Mensuales" (`?pagina=alojamientos-mensuales`).
+  El grupo aparece expandido automáticamente cuando `paginaActiva` es uno
+  de sus hijos (para que el usuario vea dónde está parado al cargar la
+  página) — se resuelve en el servidor con los scriptlets de abajo, sin
+  JS. En escritorio el mecanismo de expandir/colapsar se implementa con
+  `<details>/<summary>` nativos (mismo patrón "sin JS de toggle" ya usado
+  por `.oasis-acordeon` en Estilos.html): no hay dependencias nuevas y
+  sigue funcionando si falla algo de JS de la página.
+
+  El contador "3" (antes en el ítem único "Alojamientos") se mantiene en
+  la CABECERA del grupo "Alojamientos" (decisión de esta corrección): es
+  donde el dueño lo veía antes de F5.16.a y donde tiene más sentido como
+  resumen agregado, ya que hoy es un ejemplo estático (sigue pendiente
+  conectarlo a una lectura real de `Reservas` con estado `prereserva`,
+  mismo pendiente que ya existía). Los íconos usan lucide (CDN, costo $0)
+  cargado en Estilos.html.
+
+  Tab-bar de móvil: dado el espacio reducido, un `<details>/<summary>`
+  igual que en escritorio empujaría el resto de la barra fija hacia abajo
+  de forma torpe. Se optó por un mecanismo distinto para móvil (decisión
+  de esta corrección): cada grupo es un `<button>` (no un link) que abre/
+  cierra un pequeño menú flotante (`.oasis-tabbar__menu`) anclado justo
+  encima de la tab-bar fija, con los 2 sub-ítems como links reales. Se usa
+  una función mínima de JS (`alternarMenuTab_`, definida al final de este
+  archivo) que solo agrega/quita una clase CSS — no hay lógica de negocio
+  ni dependencias nuevas, y si JS fallara el usuario igual puede llegar a
+  "Piezas"/"Alojamientos Mensuales" navegando primero por escritorio o por
+  el Dashboard.
+-->
+
+<!-- Cabecera compacta de móvil (reemplaza al sidebar bajo 860px) -->
+<div class="oasis-topbar-movil">
+  <div class="oasis-nav__marca-icono"><i data-lucide="leaf"></i></div>
+  <div class="oasis-nav__marca-nombre">El Oasis</div>
+</div>
+
+<nav class="oasis-nav">
+  <div class="oasis-nav__marca">
+    <div class="oasis-nav__marca-icono"><i data-lucide="leaf"></i></div>
+    <div>
+      <div class="oasis-nav__marca-nombre">El Oasis</div>
+      <div class="oasis-nav__marca-sub">Puente Alto</div>
+    </div>
+  </div>
+
+  <div class="oasis-nav__lista">
+    <a
+      class="oasis-nav__item<?= datos.paginaActiva == 'dashboard' ? ' oasis-nav__item--activo' : '' ?>"
+      href="<?= datos.urlBase ?>?pagina=dashboard"
+      target="_top"
+    ><i data-lucide="layout-grid"></i>Dashboard</a>
+
+    <!-- Grupo "Configuraciones" — expandible, sin JS (<details>/<summary>
+         nativos). Abierto automáticamente si paginaActiva es uno de sus
+         hijos (politicas-faq / piezas). -->
+    <details class="oasis-nav__grupo"<?= (datos.paginaActiva == 'politicas-faq' || datos.paginaActiva == 'piezas') ? ' open' : '' ?>>
+      <summary class="oasis-nav__item oasis-nav__grupo-cabecera">
+        <i data-lucide="settings"></i>Configuraciones
+        <i data-lucide="chevron-down" class="oasis-nav__grupo-icono"></i>
+      </summary>
+      <div class="oasis-nav__sublista">
+        <a
+          class="oasis-nav__subitem<?= datos.paginaActiva == 'politicas-faq' ? ' oasis-nav__subitem--activo' : '' ?>"
+          href="<?= datos.urlBase ?>?pagina=politicas-faq"
+          target="_top"
+        >Políticas y FAQ</a>
+        <a
+          class="oasis-nav__subitem<?= datos.paginaActiva == 'piezas' ? ' oasis-nav__subitem--activo' : '' ?>"
+          href="<?= datos.urlBase ?>?pagina=piezas"
+          target="_top"
+        >Piezas</a>
+      </div>
+    </details>
+
+    <!-- Grupo "Alojamientos" — mismo mecanismo. Abierto automáticamente si
+         paginaActiva es uno de sus hijos (reservas / alojamientos-mensuales). -->
+    <details class="oasis-nav__grupo"<?= (datos.paginaActiva == 'reservas' || datos.paginaActiva == 'alojamientos-mensuales') ? ' open' : '' ?>>
+      <summary class="oasis-nav__item oasis-nav__grupo-cabecera">
+        <i data-lucide="file-text"></i>Alojamientos<span class="oasis-nav__contador">3</span>
+        <i data-lucide="chevron-down" class="oasis-nav__grupo-icono"></i>
+      </summary>
+      <div class="oasis-nav__sublista">
+        <a
+          class="oasis-nav__subitem<?= datos.paginaActiva == 'reservas' ? ' oasis-nav__subitem--activo' : '' ?>"
+          href="<?= datos.urlBase ?>?pagina=reservas"
+          target="_top"
+        >Reservas por día</a>
+        <a
+          class="oasis-nav__subitem<?= datos.paginaActiva == 'alojamientos-mensuales' ? ' oasis-nav__subitem--activo' : '' ?>"
+          href="<?= datos.urlBase ?>?pagina=alojamientos-mensuales"
+          target="_top"
+        >Alojamientos Mensuales</a>
+      </div>
+    </details>
+
+    <a
+      class="oasis-nav__item<?= datos.paginaActiva == 'clientes' ? ' oasis-nav__item--activo' : '' ?>"
+      href="<?= datos.urlBase ?>?pagina=clientes"
+      target="_top"
+    ><i data-lucide="users"></i>Clientes (CRM)</a>
+  </div>
+
+  <div class="oasis-nav__pie">
+    <div class="oasis-nav__avatar"><?= (datos.correoActivo || '?').substring(0, 1).toUpperCase() ?></div>
+    <div>
+      <div class="oasis-nav__usuario-correo"><?= datos.correoActivo ?></div>
+      <div class="oasis-nav__usuario-rol">Dueño autorizado</div>
+    </div>
+  </div>
+</nav>
+
+<!-- Tab-bar inferior de móvil (reemplaza al sidebar bajo 860px). Los
+     grupos ("Config.", "Alojam.") son <button> que abren un menú
+     flotante (`.oasis-tabbar__menu`) con los 2 sub-ítems — ver nota de
+     decisión arriba. -->
+<nav class="oasis-tabbar">
+  <a
+    class="oasis-tabbar__item<?= datos.paginaActiva == 'dashboard' ? ' oasis-tabbar__item--activo' : '' ?>"
+    href="<?= datos.urlBase ?>?pagina=dashboard"
+    target="_top"
+  ><i data-lucide="layout-grid"></i>Inicio</a>
+
+  <div class="oasis-tabbar__grupo">
+    <button
+      type="button"
+      class="oasis-tabbar__item<?= (datos.paginaActiva == 'politicas-faq' || datos.paginaActiva == 'piezas') ? ' oasis-tabbar__item--activo' : '' ?>"
+      onclick="alternarMenuTab_('menu-tab-configuraciones')"
+    ><i data-lucide="settings"></i>Config.</button>
+    <div class="oasis-tabbar__menu" id="menu-tab-configuraciones">
+      <a
+        class="oasis-tabbar__menu-item<?= datos.paginaActiva == 'politicas-faq' ? ' oasis-tabbar__menu-item--activo' : '' ?>"
+        href="<?= datos.urlBase ?>?pagina=politicas-faq"
+        target="_top"
+      >Políticas y FAQ</a>
+      <a
+        class="oasis-tabbar__menu-item<?= datos.paginaActiva == 'piezas' ? ' oasis-tabbar__menu-item--activo' : '' ?>"
+        href="<?= datos.urlBase ?>?pagina=piezas"
+        target="_top"
+      >Piezas</a>
+    </div>
+  </div>
+
+  <div class="oasis-tabbar__grupo">
+    <button
+      type="button"
+      class="oasis-tabbar__item<?= (datos.paginaActiva == 'reservas' || datos.paginaActiva == 'alojamientos-mensuales') ? ' oasis-tabbar__item--activo' : '' ?>"
+      onclick="alternarMenuTab_('menu-tab-alojamientos')"
+    ><i data-lucide="file-text"></i>Alojam.<span class="oasis-tabbar__contador">3</span></button>
+    <div class="oasis-tabbar__menu" id="menu-tab-alojamientos">
+      <a
+        class="oasis-tabbar__menu-item<?= datos.paginaActiva == 'reservas' ? ' oasis-tabbar__menu-item--activo' : '' ?>"
+        href="<?= datos.urlBase ?>?pagina=reservas"
+        target="_top"
+      >Reservas por día</a>
+      <a
+        class="oasis-tabbar__menu-item<?= datos.paginaActiva == 'alojamientos-mensuales' ? ' oasis-tabbar__menu-item--activo' : '' ?>"
+        href="<?= datos.urlBase ?>?pagina=alojamientos-mensuales"
+        target="_top"
+      >Alojamientos Mensuales</a>
+    </div>
+  </div>
+
+  <a
+    class="oasis-tabbar__item<?= datos.paginaActiva == 'clientes' ? ' oasis-tabbar__item--activo' : '' ?>"
+    href="<?= datos.urlBase ?>?pagina=clientes"
+    target="_top"
+  ><i data-lucide="users"></i>Clientes</a>
+</nav>
+
+<script>
+  // Toggle mínimo del menú flotante de un grupo de la tab-bar móvil (ver
+  // nota de decisión arriba de este archivo). Cierra cualquier otro menú
+  // abierto para que solo uno esté visible a la vez.
+  function alternarMenuTab_(idMenu) {
+    var menu = document.getElementById(idMenu);
+    if (!menu) return;
+    var abierto = menu.classList.contains('oasis-tabbar__menu--abierto');
+    document.querySelectorAll('.oasis-tabbar__menu--abierto').forEach(function (m) {
+      m.classList.remove('oasis-tabbar__menu--abierto');
+    });
+    if (!abierto) {
+      menu.classList.add('oasis-tabbar__menu--abierto');
+    }
+  }
+</script>

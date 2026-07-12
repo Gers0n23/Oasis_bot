@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= incluir('Estilos'); ?>
+  </head>
+  <body>
+    <!--
+      F5.16.b — Backend real (Docs/desarrollo_tecnico.md §6.7, módulo 3;
+      equivalente a F5.10 del backlog original). Ya NO usa el arreglo
+      `CONTRATOS_EJEMPLO` de F5.5/F5.16.a: lee/escribe la hoja real
+      "Reservas" (un contrato mensual es una fila de larga duración, no
+      una hoja separada — ver nota de diseño en
+      webapp/AlojamientosMensualesServidor.gs) y la hoja nueva "Recibos"
+      (folio correlativo PERSISTIDO, no en memoria del cliente) vía
+      `google.script.run` contra `webapp/AlojamientosMensualesServidor.gs`.
+      Cada acción real queda en la hoja "Auditoria" (webapp/Auditoria.gs).
+
+      Fuera de alcance de esta tarjeta (documentado también en
+      webapp/README.md y en el encabezado del servidor):
+      - Envío del recibo por WhatsApp: depende de F2.1/F2.2 (PO).
+      - Multas separadas de recibos e histórico combinado de
+        recibos/pagos/multas: es F5.16.c.
+    -->
+    <div class="oasis-app">
+      <?!= incluir('Navegacion', {
+        paginaActiva: paginaActiva,
+        urlBase: urlBase,
+        correoActivo: correoActivo
+      }); ?>
+
+      <main class="oasis-main">
+        <div class="oasis-topbar">
+          <span class="oasis-topbar__titulo">Alojamientos Mensuales</span>
+          <span class="oasis-topbar__subtitulo">Contratos, pagos y recibos</span>
+        </div>
+        <div class="oasis-main__contenido">
+
+        <div id="alerta-alojamientos"></div>
+
+        <!-- Spinner de carga (mismo patrón que Reservas.html/F5.9): se oculta
+             recién cuando cargarContratos() resuelve (éxito o error). -->
+        <div class="oasis-spinner-contenedor">
+
+        <div id="vista-lista">
+          <p class="oasis-texto-tenue" style="margin-top:-8px;">Selecciona una pieza con contrato para ver el detalle, o una pieza disponible para dar de alta un contrato nuevo.</p>
+          <div class="oasis-grid oasis-grid--3" id="lista-contratos"></div>
+        </div>
+
+        <div id="vista-alta" style="display:none;">
+          <div class="oasis-flex oasis-flex-gap-2 oasis-mb-3">
+            <button class="oasis-boton oasis-boton--secundario" type="button" onclick="cerrarAlta()">&larr; Volver</button>
+            <h3 id="alta-titulo" style="margin:0;"></h3>
+          </div>
+          <div class="oasis-card" style="max-width: 520px;">
+            <h3>Nuevo contrato mensual</h3>
+            <div class="oasis-campo">
+              <label class="oasis-etiqueta" for="alta-inquilino">Arrendatario</label>
+              <input class="oasis-input" id="alta-inquilino" type="text">
+            </div>
+            <div class="oasis-campo">
+              <label class="oasis-etiqueta" for="alta-telefono">Teléfono</label>
+              <input class="oasis-input" id="alta-telefono" type="text">
+            </div>
+            <div class="oasis-grid oasis-grid--2">
+              <div class="oasis-campo">
+                <label class="oasis-etiqueta" for="alta-inicio">Inicio</label>
+                <input class="oasis-input" id="alta-inicio" type="date">
+              </div>
+              <div class="oasis-campo">
+                <label class="oasis-etiqueta" for="alta-fin">Fin de contrato</label>
+                <input class="oasis-input" id="alta-fin" type="date">
+              </div>
+            </div>
+            <div class="oasis-campo">
+              <label class="oasis-etiqueta" for="alta-tarifa">Tarifa mensual (CLP)</label>
+              <input class="oasis-input" id="alta-tarifa" type="text">
+            </div>
+            <p class="oasis-ayuda">Al crear el contrato se bloquean estas fechas en el calendario de la pieza (evento "RESERVA - ...") para que no se ofrezca por WhatsApp.</p>
+            <button class="oasis-boton oasis-boton--primario" type="button" id="boton-crear-contrato" onclick="crearContrato()">Crear contrato</button>
+          </div>
+        </div>
+
+        <div id="vista-detalle" style="display:none;">
+          <div class="oasis-flex oasis-flex-gap-2 oasis-mb-3">
+            <button class="oasis-boton oasis-boton--secundario" type="button" onclick="cerrarDetalle()">&larr; Volver</button>
+            <h3 id="detalle-titulo" style="margin:0;"></h3>
+          </div>
+
+          <div class="oasis-grid oasis-grid--2">
+            <div class="oasis-card">
+              <h3 id="detalle-contrato-titulo"></h3>
+              <div class="oasis-flex" style="justify-content:space-between;"><span class="oasis-texto-secundario">Inicio</span><span id="detalle-inicio"></span></div>
+              <div class="oasis-flex" style="justify-content:space-between;"><span class="oasis-texto-secundario">Fin</span><span id="detalle-fin"></span></div>
+              <div class="oasis-flex" style="justify-content:space-between;"><span class="oasis-texto-secundario">Tarifa mensual</span><span id="detalle-tarifa"></span></div>
+              <div class="oasis-flex" style="justify-content:space-between;"><span class="oasis-texto-secundario">pagado_hasta</span><span id="detalle-pagado-hasta"></span></div>
+              <div id="detalle-vence-chip" class="oasis-mt-2"></div>
+              <div class="oasis-flex oasis-flex-gap-2 oasis-mt-4">
+                <button class="oasis-boton oasis-boton--primario" type="button" onclick="mostrarFormularioPago()">Registrar pago</button>
+                <button class="oasis-boton oasis-boton--secundario" type="button" onclick="mostrarFormularioEdicion()">Editar contrato</button>
+              </div>
+
+              <div id="formulario-pago" class="oasis-mt-4" style="display:none; border-top: 1px solid var(--color-borde); padding-top: var(--espacio-4);">
+                <h4>Registrar pago</h4>
+                <div class="oasis-campo">
+                  <label class="oasis-etiqueta" for="pago-monto">Monto (CLP)</label>
+                  <input class="oasis-input" id="pago-monto" type="text">
+                </div>
+                <div class="oasis-campo">
+                  <label class="oasis-etiqueta" for="pago-fecha">Fecha de pago</label>
+                  <input class="oasis-input" id="pago-fecha" type="date">
+                </div>
+                <div class="oasis-campo">
+                  <label class="oasis-etiqueta" for="pago-cubre-hasta">Cubre hasta (pagado_hasta)</label>
+                  <input class="oasis-input" id="pago-cubre-hasta" type="date">
+                  <p class="oasis-ayuda">No puede ser anterior al pagado_hasta actual — regla "solo puede avanzar" (técnico §6.7), validada también en el servidor.</p>
+                </div>
+                <button class="oasis-boton oasis-boton--primario" type="button" id="boton-confirmar-pago" onclick="registrarPago()">Confirmar pago</button>
+              </div>
+
+              <div id="historico-pagos" class="oasis-mt-4" style="border-top: 1px solid var(--color-borde); padding-top: var(--espacio-4);"></div>
+
+              <div id="formulario-edicion" class="oasis-mt-4" style="display:none; border-top: 1px solid var(--color-borde); padding-top: var(--espacio-4);">
+                <h4>Editar contrato</h4>
+                <div class="oasis-campo">
+                  <label class="oasis-etiqueta" for="edicion-inquilino">Arrendatario</label>
+                  <input class="oasis-input" id="edicion-inquilino" type="text">
+                </div>
+                <div class="oasis-campo">
+                  <label class="oasis-etiqueta" for="edicion-telefono">Teléfono</label>
+                  <input class="oasis-input" id="edicion-telefono" type="text">
+                </div>
+                <div class="oasis-campo">
+                  <label class="oasis-etiqueta" for="edicion-fin">Fin de contrato</label>
+                  <input class="oasis-input" id="edicion-fin" type="date">
+                </div>
+                <div class="oasis-campo">
+                  <label class="oasis-etiqueta" for="edicion-tarifa">Tarifa mensual (CLP)</label>
+                  <input class="oasis-input" id="edicion-tarifa" type="text">
+                </div>
+                <button class="oasis-boton oasis-boton--primario" type="button" onclick="guardarEdicionContrato()">Guardar cambios</button>
+              </div>
+            </div>
+
+            <div class="oasis-card">
+              <h3>Generar recibo</h3>
+              <p class="oasis-ayuda">
+                Corrección de diseño (pedida por el PO tras probar en vivo): el recibo ya
+                no se arma con campos libres — se elige uno de los pagos ya registrados
+                (sección "Histórico de pagos" de la izquierda) y el recibo se genera con
+                LOS DATOS DE ESE PAGO (monto, fecha de pago, periodo cubierto).
+              </p>
+              <div class="oasis-campo">
+                <label class="oasis-etiqueta" for="recibo-pago">Pago a usar para el recibo</label>
+                <select class="oasis-input" id="recibo-pago"></select>
+                <p class="oasis-ayuda" id="recibo-pago-sin-opciones" style="display:none;">No hay pagos sin recibo generado todavía — registra un pago primero.</p>
+              </div>
+              <div class="oasis-campo">
+                <label class="oasis-etiqueta" for="recibo-correo">Correo del arrendatario (para enviar)</label>
+                <input class="oasis-input" id="recibo-correo" type="email" placeholder="arrendatario@correo.cl">
+              </div>
+              <div class="oasis-flex oasis-flex-gap-2">
+                <button class="oasis-boton oasis-boton--primario" type="button" id="boton-generar-recibo" onclick="generarRecibo()">Generar recibo &rarr;</button>
+                <button class="oasis-boton oasis-boton--secundario" type="button" onclick="enviarRecibo('correo')">Enviar por correo</button>
+                <button class="oasis-boton oasis-boton--secundario" type="button" onclick="enviarRecibo('whatsapp')">Enviar por WhatsApp</button>
+              </div>
+              <div id="recibo-resultado" class="oasis-mt-3"></div>
+              <p class="oasis-texto-tenue oasis-mt-3">
+                "Comprobante interno de pago — no válido como documento tributario." La boleta SII es responsabilidad del Product Owner (Fase 0/F0.4); ambos documentos coexisten.
+              </p>
+              <div id="historico-recibos" class="oasis-mt-3"></div>
+            </div>
+          </div>
+
+          <!-- F5.16.c (subtarea 3/3, técnico §6.7): multas como entidad
+               SEPARADA de recibos/pagos + histórico combinado de las tres
+               en una sola línea de tiempo. -->
+          <div class="oasis-grid oasis-grid--2 oasis-mt-4">
+            <div class="oasis-card">
+              <h3>Multas</h3>
+              <p class="oasis-ayuda">Un cargo aparte del arriendo mensual (incumplimiento de política, daño, atraso). No modifica <code>pagado_hasta</code> ni genera un folio de recibo.</p>
+              <button class="oasis-boton oasis-boton--secundario" type="button" onclick="mostrarFormularioMulta()">Registrar multa</button>
+
+              <div id="formulario-multa" class="oasis-mt-4" style="display:none; border-top: 1px solid var(--color-borde); padding-top: var(--espacio-4);">
+                <h4>Registrar multa</h4>
+                <div class="oasis-campo">
+                  <label class="oasis-etiqueta" for="multa-monto">Monto (CLP)</label>
+                  <input class="oasis-input" id="multa-monto" type="text">
+                </div>
+                <div class="oasis-campo">
+                  <label class="oasis-etiqueta" for="multa-fecha">Fecha de la multa</label>
+                  <input class="oasis-input" id="multa-fecha" type="date">
+                </div>
+                <div class="oasis-campo">
+                  <label class="oasis-etiqueta" for="multa-motivo">Motivo</label>
+                  <input class="oasis-input" id="multa-motivo" type="text" placeholder="ej. ruido después de las 23:00">
+                </div>
+                <button class="oasis-boton oasis-boton--primario" type="button" id="boton-registrar-multa" onclick="registrarMultaContrato()">Registrar multa</button>
+              </div>
+
+              <div id="historico-multas" class="oasis-mt-4" style="border-top: 1px solid var(--color-borde); padding-top: var(--espacio-4);"></div>
+            </div>
+
+            <div class="oasis-card">
+              <h3>Histórico combinado</h3>
+              <p class="oasis-ayuda">Recibos, pagos y multas de este contrato en una sola línea de tiempo, ordenada de más reciente a más antiguo.</p>
+              <div id="historico-combinado" class="oasis-mt-3"></div>
+            </div>
+          </div>
+
+        </div>
+
+          <div class="oasis-spinner-overlay" id="spinner-alojamientos">
+            <div class="oasis-spinner"></div>
+          </div>
+        </div>
+        </div>
+      </main>
+    </div>
+
+    <script>
+      // ---------------------------------------------------------------
+      // F5.16.b — Backend real. Todas las lecturas/escrituras pasan por
+      // google.script.run contra webapp/AlojamientosMensualesServidor.gs.
+      // No quedan arreglos *_EJEMPLO.
+      // ---------------------------------------------------------------
+      var contratos = [];
+      var reciboFolioActual = null; // folio del último recibo generado en la vista de detalle abierta
+
+      /** Formatea un monto en pesos chilenos como "$100.000" (sin decimales). */
+      function formatearCLP_(valor) {
+        var numero = Number(valor);
+        if (!valor || isNaN(numero)) return valor || '';
+        return '$' + Math.round(numero).toLocaleString('es-CL');
+      }
+
+      function mostrarError(mensaje) {
+        document.getElementById('alerta-alojamientos').innerHTML =
+          '<div class="oasis-alerta oasis-alerta--error">' + mensaje + '</div>';
+      }
+
+      function avisar(mensaje, tipo) {
+        document.getElementById('alerta-alojamientos').innerHTML =
+          '<div class="oasis-alerta oasis-alerta--' + (tipo || 'exito') + '">' + mensaje + '</div>';
+      }
+
+      // --- Spinner de carga (mismo patrón que Reservas.html/F5.9) -----
+      var cargasPendientesAlojamientos_ = 1;
+      function completarCargaAlojamientos_() {
+        cargasPendientesAlojamientos_--;
+        if (cargasPendientesAlojamientos_ <= 0) {
+          document.getElementById('spinner-alojamientos').classList.add('oasis-spinner-overlay--oculto');
+        }
+      }
+
+      function cargarContratos() {
+        google.script.run
+          .withSuccessHandler(function (contratosRecibidos) {
+            contratos = contratosRecibidos || [];
+            pintarListaContratos();
+            completarCargaAlojamientos_();
+          })
+          .withFailureHandler(function (error) {
+            document.getElementById('lista-contratos').innerHTML = '<p class="oasis-texto-tenue">No se pudieron cargar los contratos.</p>';
+            mostrarError('Error al cargar alojamientos: ' + (error && error.message ? error.message : error));
+            completarCargaAlojamientos_();
+          })
+          .obtenerContratosMensuales();
+      }
+
+      function pintarListaContratos() {
+        var cont = document.getElementById('lista-contratos');
+        cont.innerHTML = '';
+        contratos.forEach(function (c) {
+          var tarjeta = document.createElement('div');
+          tarjeta.className = 'oasis-card';
+          tarjeta.style.cursor = 'pointer';
+          tarjeta.innerHTML =
+            '<div class="oasis-flex" style="justify-content:space-between;"><strong>' + c.id_pieza + '</strong></div>' +
+            '<div>' + (c.activo ? c.inquilino : 'Disponible') + '</div>' +
+            '<div class="oasis-texto-tenue" style="font-size: var(--texto-xs); margin-top:4px;">' +
+              (c.activo ? 'Pagado hasta ' + (c.pagado_hasta || 'sin pagos aún') + (c.vencePronto ? ' · vence pronto' : '') : 'Sin contrato activo — disponible') +
+            '</div>';
+          tarjeta.onclick = c.activo ? function () { abrirDetalle(c.id_pieza); } : function () { abrirAlta(c.id_pieza); };
+          cont.appendChild(tarjeta);
+        });
+      }
+
+      // --- Alta de contrato --------------------------------------------
+      function abrirAlta(idPieza) {
+        document.getElementById('vista-lista').style.display = 'none';
+        document.getElementById('vista-alta').style.display = 'block';
+        document.getElementById('alta-titulo').textContent = 'Nuevo contrato — ' + idPieza;
+        document.getElementById('vista-alta').dataset.idPieza = idPieza;
+        ['alta-inquilino', 'alta-telefono', 'alta-inicio', 'alta-fin', 'alta-tarifa'].forEach(function (id) {
+          document.getElementById(id).value = '';
+        });
+        document.getElementById('boton-crear-contrato').disabled = false;
+      }
+
+      function cerrarAlta() {
+        document.getElementById('vista-lista').style.display = 'block';
+        document.getElementById('vista-alta').style.display = 'none';
+      }
+
+      function crearContrato() {
+        // Corrección puntual (bug real: doble-click creó 2 contratos
+        // duplicados para la misma pieza): el botón se deshabilita
+        // mientras la petición está en vuelo, para que un doble-click no
+        // dispare 2 llamadas a `crearContratoMensual`. Se reactiva en
+        // ambos casos (éxito o error) para no dejarlo bloqueado si algo
+        // sale mal. Complementa (no reemplaza) el `LockService` agregado
+        // en el servidor -- este guard evita la llamada duplicada desde
+        // el origen; el candado del servidor cubre el caso en que la
+        // segunda llamada ya alcanzó a salir del navegador de todos
+        // modos (ej. doble-click más rápido que el primer repintado).
+        var boton = document.getElementById('boton-crear-contrato');
+        if (boton.disabled) return;
+        boton.disabled = true;
+
+        var idPieza = document.getElementById('vista-alta').dataset.idPieza;
+        var datos = {
+          id_pieza: idPieza,
+          inquilino: document.getElementById('alta-inquilino').value.trim(),
+          telefono: document.getElementById('alta-telefono').value.trim(),
+          fecha_inicio: document.getElementById('alta-inicio').value,
+          fecha_fin: document.getElementById('alta-fin').value,
+          tarifa: document.getElementById('alta-tarifa').value.trim()
+        };
+        if (!datos.inquilino || !datos.fecha_inicio || !datos.fecha_fin || !datos.tarifa) {
+          mostrarError('Completa arrendatario, fechas y tarifa antes de crear el contrato.');
+          boton.disabled = false;
+          return;
+        }
+        google.script.run
+          .withSuccessHandler(function (resultado) {
+            boton.disabled = false;
+            contratos = (resultado && resultado.contratos) || [];
+            cerrarAlta();
+            pintarListaContratos();
+            avisar('Contrato creado para ' + idPieza + '.' + (resultado && resultado.avisoCalendario ? resultado.avisoCalendario : ''),
+              resultado && resultado.avisoCalendario ? 'advertencia' : 'exito');
+          })
+          .withFailureHandler(function (error) {
+            boton.disabled = false;
+            mostrarError('No se pudo crear el contrato: ' + (error && error.message ? error.message : error));
+          })
+          .crearContratoMensual(datos);
+      }
+
+      // --- Detalle de contrato ------------------------------------------
+      function abrirDetalle(idPieza) {
+        var c = contratos.filter(function (x) { return x.id_pieza === idPieza && x.activo; })[0];
+        if (!c) return;
+        document.getElementById('vista-lista').style.display = 'none';
+        document.getElementById('vista-detalle').style.display = 'block';
+        document.getElementById('detalle-titulo').textContent = c.id_pieza + ' · ' + c.inquilino;
+        document.getElementById('detalle-contrato-titulo').textContent = 'Contrato — ' + c.id_pieza;
+        document.getElementById('detalle-inicio').textContent = c.fecha_inicio;
+        document.getElementById('detalle-fin').textContent = c.fecha_fin;
+        document.getElementById('detalle-tarifa').textContent = formatearCLP_(c.tarifa);
+        document.getElementById('detalle-pagado-hasta').textContent = c.pagado_hasta || 'sin pagos aún';
+        document.getElementById('detalle-vence-chip').innerHTML = c.vencePronto
+          ? '<span class="oasis-badge oasis-badge--advertencia">vence pronto</span>'
+          : '<span class="oasis-badge oasis-badge--exito">al día</span>';
+        document.getElementById('formulario-pago').style.display = 'none';
+        document.getElementById('formulario-edicion').style.display = 'none';
+        document.getElementById('formulario-multa').style.display = 'none';
+        document.getElementById('pago-cubre-hasta').min = c.pagado_hasta || '';
+        document.getElementById('pago-monto').value = c.tarifa || '';
+        document.getElementById('recibo-correo').value = '';
+        document.getElementById('recibo-resultado').innerHTML = '';
+        reciboFolioActual = null;
+
+        document.getElementById('vista-detalle').dataset.idReserva = c.idReserva;
+        document.getElementById('vista-detalle').dataset.idPieza = c.id_pieza;
+
+        pintarHistoricoRecibos(c.idReserva);
+        pintarHistoricoPagos(c.idReserva);
+        pintarHistoricoMultas(c.idReserva);
+        pintarHistoricoCombinado(c.idReserva);
+      }
+
+      function cerrarDetalle() {
+        document.getElementById('vista-lista').style.display = 'block';
+        document.getElementById('vista-detalle').style.display = 'none';
+      }
+
+      function mostrarFormularioPago() {
+        document.getElementById('formulario-edicion').style.display = 'none';
+        document.getElementById('formulario-pago').style.display = 'block';
+      }
+
+      function mostrarFormularioEdicion() {
+        var idPieza = document.getElementById('vista-detalle').dataset.idPieza;
+        var c = contratos.filter(function (x) { return x.id_pieza === idPieza && x.activo; })[0];
+        if (!c) return;
+        document.getElementById('edicion-inquilino').value = c.inquilino || '';
+        document.getElementById('edicion-telefono').value = c.telefono || '';
+        document.getElementById('edicion-fin').value = c.fecha_fin || '';
+        document.getElementById('edicion-tarifa').value = c.tarifa || '';
+        document.getElementById('formulario-pago').style.display = 'none';
+        document.getElementById('formulario-edicion').style.display = 'block';
+      }
+
+      function guardarEdicionContrato() {
+        var idReserva = document.getElementById('vista-detalle').dataset.idReserva;
+        var datos = {
+          idReserva: idReserva,
+          nombre_huesped: document.getElementById('edicion-inquilino').value.trim(),
+          telefono: document.getElementById('edicion-telefono').value.trim(),
+          fecha_fin: document.getElementById('edicion-fin').value,
+          monto: document.getElementById('edicion-tarifa').value.trim()
+        };
+        google.script.run
+          .withSuccessHandler(function (resultado) {
+            contratos = (resultado && resultado.contratos) || [];
+            avisar('Contrato actualizado.' + (resultado && resultado.avisoCalendario ? resultado.avisoCalendario : ''),
+              resultado && resultado.avisoCalendario ? 'advertencia' : 'exito');
+            abrirDetalle(document.getElementById('vista-detalle').dataset.idPieza);
+          })
+          .withFailureHandler(function (error) {
+            mostrarError('No se pudo editar el contrato: ' + (error && error.message ? error.message : error));
+          })
+          .editarContrato(datos);
+      }
+
+      function registrarPago() {
+        // Mismo guard de doble-submit ya usado en "Crear contrato"
+        // (corrección anterior de esta sesión): deshabilitar el botón
+        // mientras la petición está en vuelo evita registrar el mismo
+        // pago dos veces por un doble-click. Complementa (no reemplaza)
+        // el LockService del servidor.
+        //
+        // Bug reportado por el PO en validación en vivo de F5.16.b: el
+        // servidor usa `LockService.getScriptLock().waitLock(10000)`
+        // (AlojamientosMensualesServidor.gs), así que la respuesta puede
+        // tardar varios segundos. El guard `boton.disabled` ya evitaba el
+        // doble registro, pero sin ningún cambio visual el botón se veía
+        // "pegado" y el usuario alcanzaba a hacer varios clicks antes de
+        // que el disabled tomara efecto en su percepción. Corrección:
+        // mostramos el spinner ya existente (`#spinner-alojamientos`,
+        // mismo overlay que usa la carga inicial) y cambiamos el texto
+        // del botón mientras la petición está en vuelo.
+        var boton = document.getElementById('boton-confirmar-pago');
+        if (boton.disabled) return;
+
+        var idReserva = document.getElementById('vista-detalle').dataset.idReserva;
+        var cubreHasta = document.getElementById('pago-cubre-hasta').value;
+        var minimo = document.getElementById('pago-cubre-hasta').min;
+        if (!cubreHasta) {
+          mostrarError('Ingresa la fecha "cubre hasta".');
+          return;
+        }
+        if (minimo && cubreHasta < minimo) {
+          avisar('No se puede registrar: "cubre hasta" (' + cubreHasta + ') es anterior a pagado_hasta actual (' + minimo + '). pagado_hasta solo puede avanzar (técnico §6.7).', 'error');
+          return;
+        }
+        boton.disabled = true;
+        var textoOriginalBoton = boton.textContent;
+        boton.textContent = 'Guardando...';
+        var spinner = document.getElementById('spinner-alojamientos');
+        spinner.classList.remove('oasis-spinner-overlay--oculto');
+
+        function restaurarBotonPago_() {
+          boton.disabled = false;
+          boton.textContent = textoOriginalBoton;
+          spinner.classList.add('oasis-spinner-overlay--oculto');
+        }
+
+        google.script.run
+          .withSuccessHandler(function (resultado) {
+            restaurarBotonPago_();
+            contratos = (resultado && resultado.contratos) || [];
+            avisar('Pago registrado y agregado al histórico de pagos.', 'exito');
+            abrirDetalle(document.getElementById('vista-detalle').dataset.idPieza);
+          })
+          .withFailureHandler(function (error) {
+            restaurarBotonPago_();
+            mostrarError('No se pudo registrar el pago: ' + (error && error.message ? error.message : error));
+          })
+          .registrarPago({
+            idReserva: idReserva,
+            monto: document.getElementById('pago-monto').value,
+            fechaPago: document.getElementById('pago-fecha').value,
+            cubreHasta: cubreHasta
+          });
+      }
+
+      // --- Histórico de pagos (corrección de diseño sobre F5.16.b) -----
+      // pagosSinRecibo_ mantiene, en memoria, los pagos del contrato
+      // abierto que todavía no generaron recibo — es lo que puebla el
+      // <select> "Pago a usar para el recibo".
+      var pagosSinRecibo_ = [];
+
+      // Bug reportado por el PO en validación en vivo: registrarPago() ->
+      // abrirDetalle() dispara pintarHistoricoPagos() y
+      // pintarHistoricoRecibos(), cada una con su propio google.script.run
+      // asíncrono. Si el usuario reabre/cierra el detalle (o el flujo se
+      // dispara varias veces, ej. generarRecibo() vuelve a llamar a ambas)
+      // puede haber más de una llamada en vuelo para el mismo contrato; al
+      // no haber orden garantizado de retorno, una respuesta más vieja
+      // podía llegar después y pisar el DOM con datos obsoletos — dando la
+      // sensación de que "el pago nunca se refleja". Corrección: cada
+      // función lleva su propio contador de secuencia; solo la respuesta
+      // de la ÚLTIMA llamada emitida se pinta, las anteriores se descartan.
+      var pagosRequestId_ = 0;
+
+      function pintarHistoricoPagos(idReserva) {
+        var cont = document.getElementById('historico-pagos');
+        if (!idReserva) { cont.innerHTML = ''; pagosSinRecibo_ = []; pintarSelectorPagoRecibo_(); return; }
+        var miRequestId = ++pagosRequestId_;
+        google.script.run
+          .withSuccessHandler(function (pagos) {
+            if (miRequestId !== pagosRequestId_) return; // respuesta obsoleta: se descarta
+            pagos = pagos || [];
+            pagosSinRecibo_ = pagos.filter(function (p) { return !p.idReciboGenerado; });
+            pintarSelectorPagoRecibo_();
+            if (pagos.length === 0) {
+              cont.innerHTML = '<p class="oasis-texto-tenue oasis-mt-2">Sin pagos registrados todavía para este contrato.</p>';
+              return;
+            }
+            var html = '<h4 class="oasis-mt-3">Histórico de pagos</h4>';
+            pagos.forEach(function (p) {
+              html += '<div class="oasis-flex" style="justify-content:space-between; border-bottom:1px solid var(--color-borde); padding: var(--espacio-2) 0;">' +
+                '<span>' + (p.fecha_pago || '?') + ' · cubre hasta ' + (p.cubre_hasta || '?') + ' · ' + formatearCLP_(p.monto) + '</span>' +
+                (p.idReciboGenerado
+                  ? '<span class="oasis-badge oasis-badge--info">recibo folio ' + p.idReciboGenerado + '</span>'
+                  : '<span class="oasis-badge oasis-badge--advertencia">sin recibo</span>') +
+                '</div>';
+            });
+            cont.innerHTML = html;
+          })
+          .withFailureHandler(function (error) {
+            if (miRequestId !== pagosRequestId_) return; // respuesta obsoleta: se descarta
+            cont.innerHTML = '<p class="oasis-texto-tenue">No se pudo cargar el histórico de pagos.</p>';
+            pagosSinRecibo_ = [];
+            pintarSelectorPagoRecibo_();
+          })
+          .obtenerPagosDeContrato(idReserva);
+      }
+
+      // Puebla el <select id="recibo-pago"> con los pagos del contrato
+      // abierto que todavía NO generaron recibo (regla de integridad: un
+      // pago solo puede generar un recibo, técnico §6.7).
+      function pintarSelectorPagoRecibo_() {
+        var select = document.getElementById('recibo-pago');
+        var sinOpciones = document.getElementById('recibo-pago-sin-opciones');
+        select.innerHTML = '';
+        if (pagosSinRecibo_.length === 0) {
+          select.disabled = true;
+          sinOpciones.style.display = 'block';
+          return;
+        }
+        select.disabled = false;
+        sinOpciones.style.display = 'none';
+        pagosSinRecibo_.forEach(function (p) {
+          var opcion = document.createElement('option');
+          opcion.value = p.idPago;
+          opcion.textContent = (p.fecha_pago || '?') + ' · cubre hasta ' + (p.cubre_hasta || '?') + ' · ' + formatearCLP_(p.monto);
+          select.appendChild(opcion);
+        });
+      }
+
+      function generarRecibo() {
+        // Mismo guard de doble-submit que "Confirmar pago"/"Crear
+        // contrato" — un doble-click no debe poder generar 2 recibos
+        // del mismo pago (el servidor igual lo rechazaría por
+        // id_recibo_generado, pero evita la llamada duplicada desde el
+        // origen).
+        var boton = document.getElementById('boton-generar-recibo');
+        if (boton.disabled) return;
+
+        var idReserva = document.getElementById('vista-detalle').dataset.idReserva;
+        var idPago = document.getElementById('recibo-pago').value;
+        if (!idPago) {
+          mostrarError('Selecciona un pago del histórico para generar el recibo.');
+          return;
+        }
+        boton.disabled = true;
+        google.script.run
+          .withSuccessHandler(function (resultado) {
+            boton.disabled = false;
+            reciboFolioActual = resultado && resultado.folio;
+            document.getElementById('recibo-resultado').innerHTML =
+              '<div class="oasis-alerta oasis-alerta--info">Recibo folio ' + reciboFolioActual + ' generado — estado: <span class="oasis-badge oasis-badge--advertencia">generado</span></div>';
+            pintarHistoricoRecibos(idReserva);
+            pintarHistoricoPagos(idReserva);
+          })
+          .withFailureHandler(function (error) {
+            boton.disabled = false;
+            mostrarError('No se pudo generar el recibo: ' + (error && error.message ? error.message : error));
+          })
+          .generarRecibo({
+            idReserva: idReserva,
+            idPago: idPago
+          });
+      }
+
+      function enviarRecibo(canal) {
+        if (canal === 'whatsapp') {
+          avisar('Envío por WhatsApp pendiente de integración real (WhatsApp Cloud API, F2.1/F2.2, fuera de alcance de esta tarjeta) — el recibo pasaría de "enviado" a "confirmado" cuando el arrendatario responda o abra el link único (técnico §6.7).', 'info');
+          return;
+        }
+        if (!reciboFolioActual) {
+          mostrarError('Genera el recibo antes de enviarlo.');
+          return;
+        }
+        var correo = document.getElementById('recibo-correo').value.trim();
+        if (!correo) {
+          mostrarError('Ingresa el correo del arrendatario para enviar el recibo.');
+          return;
+        }
+        var idReserva = document.getElementById('vista-detalle').dataset.idReserva;
+        google.script.run
+          .withSuccessHandler(function () {
+            avisar('Recibo folio ' + reciboFolioActual + ' enviado por correo a ' + correo + '.', 'exito');
+            pintarHistoricoRecibos(idReserva);
+          })
+          .withFailureHandler(function (error) {
+            mostrarError('No se pudo enviar el recibo: ' + (error && error.message ? error.message : error));
+          })
+          .enviarReciboCorreo({ folio: reciboFolioActual, correoDestino: correo });
+      }
+
+      function marcarConfirmado(folio) {
+        var idReserva = document.getElementById('vista-detalle').dataset.idReserva;
+        google.script.run
+          .withSuccessHandler(function () {
+            avisar('Recibo folio ' + folio + ' marcado como confirmado.', 'exito');
+            pintarHistoricoRecibos(idReserva);
+          })
+          .withFailureHandler(function (error) {
+            mostrarError('No se pudo marcar el recibo como confirmado: ' + (error && error.message ? error.message : error));
+          })
+          .marcarReciboConfirmado({ folio: folio });
+      }
+
+      // Mismo problema y misma corrección que pagosRequestId_ (ver
+      // comentario junto a pintarHistoricoPagos): token de secuencia para
+      // descartar respuestas obsoletas de obtenerRecibosDeContrato.
+      var recibosRequestId_ = 0;
+
+      function pintarHistoricoRecibos(idReserva) {
+        var cont = document.getElementById('historico-recibos');
+        if (!idReserva) { cont.innerHTML = ''; return; }
+        var miRequestId = ++recibosRequestId_;
+        google.script.run
+          .withSuccessHandler(function (recibos) {
+            if (miRequestId !== recibosRequestId_) return; // respuesta obsoleta: se descarta
+            recibos = recibos || [];
+            if (recibos.length === 0) {
+              cont.innerHTML = '<p class="oasis-texto-tenue oasis-mt-2">Sin recibos generados todavía para este contrato.</p>';
+              return;
+            }
+            var html = '<h4 class="oasis-mt-3">Recibos de este contrato</h4>';
+            recibos.forEach(function (r) {
+              var badge = r.estado === 'confirmado' ? 'oasis-badge--exito' : (r.estado === 'enviado' ? 'oasis-badge--advertencia' : 'oasis-badge--info');
+              html += '<div class="oasis-flex" style="justify-content:space-between; border-bottom:1px solid var(--color-borde); padding: var(--espacio-2) 0;">' +
+                '<span>Folio ' + r.folio + ' · ' + (r.periodo_desde || '?') + ' &rarr; ' + (r.periodo_hasta || '?') + ' · ' + formatearCLP_(r.monto) + '</span>' +
+                '<span class="oasis-badge ' + badge + '">' + r.estado + '</span>' +
+                (r.estado === 'enviado' ? '<button class="oasis-boton oasis-boton--secundario" type="button" onclick="marcarConfirmado(\'' + r.folio + '\')">Marcar confirmado</button>' : '') +
+                '</div>';
+            });
+            cont.innerHTML = html;
+          })
+          .withFailureHandler(function (error) {
+            if (miRequestId !== recibosRequestId_) return; // respuesta obsoleta: se descarta
+            cont.innerHTML = '<p class="oasis-texto-tenue">No se pudo cargar el histórico de recibos.</p>';
+          })
+          .obtenerRecibosDeContrato(idReserva);
+      }
+
+      // --- Multas (F5.16.c, técnico §6.7) -------------------------------
+      // Entidad separada de recibos/pagos: no modifica pagado_hasta ni
+      // genera un folio de Recibos. Mismo patrón de UI (formulario
+      // colapsable + histórico) que "Registrar pago"/"Editar contrato".
+      function mostrarFormularioMulta() {
+        document.getElementById('formulario-pago').style.display = 'none';
+        document.getElementById('formulario-edicion').style.display = 'none';
+        document.getElementById('multa-monto').value = '';
+        document.getElementById('multa-fecha').value = '';
+        document.getElementById('multa-motivo').value = '';
+        document.getElementById('formulario-multa').style.display = 'block';
+      }
+
+      function registrarMultaContrato() {
+        // Mismo guard de doble-submit usado en "Crear contrato"/"Confirmar
+        // pago": el botón se deshabilita mientras la petición está en
+        // vuelo, para que un doble-click no registre la misma multa dos
+        // veces.
+        var boton = document.getElementById('boton-registrar-multa');
+        if (boton.disabled) return;
+
+        var idReserva = document.getElementById('vista-detalle').dataset.idReserva;
+        var datos = {
+          idReserva: idReserva,
+          monto: document.getElementById('multa-monto').value.trim(),
+          fechaMulta: document.getElementById('multa-fecha').value,
+          motivo: document.getElementById('multa-motivo').value.trim()
+        };
+        if (!datos.monto || !datos.fechaMulta || !datos.motivo) {
+          mostrarError('Completa monto, fecha y motivo antes de registrar la multa.');
+          return;
+        }
+        boton.disabled = true;
+        google.script.run
+          .withSuccessHandler(function () {
+            boton.disabled = false;
+            document.getElementById('formulario-multa').style.display = 'none';
+            avisar('Multa registrada.', 'exito');
+            pintarHistoricoMultas(idReserva);
+            pintarHistoricoCombinado(idReserva);
+          })
+          .withFailureHandler(function (error) {
+            boton.disabled = false;
+            mostrarError('No se pudo registrar la multa: ' + (error && error.message ? error.message : error));
+          })
+          .registrarMulta(datos);
+      }
+
+      function marcarMultaPagada(idMulta) {
+        var idReserva = document.getElementById('vista-detalle').dataset.idReserva;
+        google.script.run
+          .withSuccessHandler(function () {
+            avisar('Multa marcada como pagada.', 'exito');
+            pintarHistoricoMultas(idReserva);
+            pintarHistoricoCombinado(idReserva);
+          })
+          .withFailureHandler(function (error) {
+            mostrarError('No se pudo marcar la multa como pagada: ' + (error && error.message ? error.message : error));
+          })
+          .marcarMultaPagada({ idMulta: idMulta });
+      }
+
+      function anularMultaContrato(idMulta) {
+        // Regla transversal "cancelar, no borrar" (técnico §6.7): nunca se
+        // elimina la fila, se anula.
+        var idReserva = document.getElementById('vista-detalle').dataset.idReserva;
+        google.script.run
+          .withSuccessHandler(function () {
+            avisar('Multa anulada.', 'exito');
+            pintarHistoricoMultas(idReserva);
+            pintarHistoricoCombinado(idReserva);
+          })
+          .withFailureHandler(function (error) {
+            mostrarError('No se pudo anular la multa: ' + (error && error.message ? error.message : error));
+          })
+          .anularMulta({ idMulta: idMulta });
+      }
+
+      // Mismo patrón de descarte de respuestas obsoletas que
+      // pagosRequestId_/recibosRequestId_ (ver comentario junto a
+      // pintarHistoricoPagos).
+      var multasRequestId_ = 0;
+
+      function pintarHistoricoMultas(idReserva) {
+        var cont = document.getElementById('historico-multas');
+        if (!idReserva) { cont.innerHTML = ''; return; }
+        var miRequestId = ++multasRequestId_;
+        google.script.run
+          .withSuccessHandler(function (multas) {
+            if (miRequestId !== multasRequestId_) return; // respuesta obsoleta: se descarta
+            multas = multas || [];
+            if (multas.length === 0) {
+              cont.innerHTML = '<p class="oasis-texto-tenue">Sin multas registradas para este contrato.</p>';
+              return;
+            }
+            var html = '<h4>Multas registradas</h4>';
+            multas.forEach(function (m) {
+              var badge = m.estado === 'pagada' ? 'oasis-badge--exito' : (m.estado === 'anulada' ? 'oasis-badge--neutro' : 'oasis-badge--advertencia');
+              html += '<div class="oasis-flex" style="justify-content:space-between; border-bottom:1px solid var(--color-borde); padding: var(--espacio-2) 0;">' +
+                '<span>' + (m.fecha_multa || '?') + ' · ' + m.motivo + ' · ' + formatearCLP_(m.monto) + '</span>' +
+                '<span class="oasis-badge ' + badge + '">' + m.estado + '</span>' +
+                (m.estado === 'pendiente'
+                  ? '<button class="oasis-boton oasis-boton--secundario" type="button" onclick="marcarMultaPagada(\'' + m.idMulta + '\')">Marcar pagada</button>' +
+                    '<button class="oasis-boton oasis-boton--secundario" type="button" onclick="anularMultaContrato(\'' + m.idMulta + '\')">Anular</button>'
+                  : '') +
+                '</div>';
+            });
+            cont.innerHTML = html;
+          })
+          .withFailureHandler(function (error) {
+            if (miRequestId !== multasRequestId_) return; // respuesta obsoleta: se descarta
+            cont.innerHTML = '<p class="oasis-texto-tenue">No se pudo cargar el histórico de multas.</p>';
+          })
+          .obtenerMultasDeContrato(idReserva);
+      }
+
+      // --- Histórico combinado (F5.16.c, técnico §6.7) ------------------
+      // Una sola línea de tiempo con recibos + pagos + multas, ya
+      // ordenada por el servidor (obtenerHistoricoDeContrato). El cliente
+      // solo la pinta, sin conocer los tres modelos de datos distintos.
+      var historicoRequestId_ = 0;
+
+      function pintarHistoricoCombinado(idReserva) {
+        var cont = document.getElementById('historico-combinado');
+        if (!idReserva) { cont.innerHTML = ''; return; }
+        var miRequestId = ++historicoRequestId_;
+        google.script.run
+          .withSuccessHandler(function (movimientos) {
+            if (miRequestId !== historicoRequestId_) return; // respuesta obsoleta: se descarta
+            movimientos = movimientos || [];
+            if (movimientos.length === 0) {
+              cont.innerHTML = '<p class="oasis-texto-tenue">Sin movimientos todavía para este contrato.</p>';
+              return;
+            }
+            var etiquetaTipo = { pago: 'Pago', recibo: 'Recibo', multa: 'Multa' };
+            var badgeTipo = { pago: 'oasis-badge--info', recibo: 'oasis-badge--exito', multa: 'oasis-badge--advertencia' };
+            var html = '';
+            movimientos.forEach(function (m) {
+              html += '<div class="oasis-flex" style="justify-content:space-between; border-bottom:1px solid var(--color-borde); padding: var(--espacio-2) 0;">' +
+                '<span><span class="oasis-badge ' + (badgeTipo[m.tipo] || 'oasis-badge--info') + '">' + (etiquetaTipo[m.tipo] || m.tipo) + '</span> ' +
+                (m.fecha || '?') + ' · ' + formatearCLP_(m.monto) + ' · ' + (m.detalle || '') + '</span>' +
+                '<span class="oasis-texto-tenue">' + m.estado + '</span>' +
+                '</div>';
+            });
+            cont.innerHTML = html;
+          })
+          .withFailureHandler(function (error) {
+            if (miRequestId !== historicoRequestId_) return; // respuesta obsoleta: se descarta
+            cont.innerHTML = '<p class="oasis-texto-tenue">No se pudo cargar el histórico combinado.</p>';
+          })
+          .obtenerHistoricoDeContrato(idReserva);
+      }
+
+      cargarContratos();
+    </script>
+  </body>
+</html>

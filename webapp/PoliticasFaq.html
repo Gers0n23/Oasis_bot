@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= incluir('Estilos'); ?>
+  </head>
+  <body>
+    <!--
+      Archivo nuevo — corrección de diseño (11-Jul-2026, sesión posterior a
+      F5.15/F5.16.a, técnico §6.7). F5.15 había fusionado "Políticas y FAQ"
+      con "Piezas" en un acordeón de contenido dentro de
+      `Configuraciones.html`. El PO aclaró que ambas debían ser páginas
+      reales y distintas (`?pagina=politicas-faq` / `?pagina=piezas`), y
+      que el desplegable pedido vive en el sidebar de navegación
+      (`Navegacion.html`), no en el contenido. Esta pantalla recupera el
+      bloque "Políticas y FAQ" que ya existía en `Piezas.html` (F5.3/F5.8)
+      como página independiente, reutilizando el mismo backend real de
+      `webapp/PiezasServidor.gs` (`obtenerPoliticas`/`guardarPoliticas`/
+      `obtenerFAQ`/`agregarPreguntaFAQ`) sin duplicar servidor ni cambiar
+      contrato. Ver detalle en `webapp/README.md`.
+
+      Qué falta (heredado de F5.3, documentado también en webapp/README.md):
+      la ficha de Políticas solo edita 4 de los 12 campos reales (check_in,
+      check_out, mascotas, direccion_exacta); los 8 restantes
+      (formas_pago, requisitos_diario, requisitos_mensual, visitas, ruido,
+      fumar, ubicacion_referencial, como_reservar) quedan pendientes de
+      exponerse en esta pantalla. FAQ solo permite agregar preguntas (no
+      editar/borrar las existentes).
+    -->
+    <div class="oasis-app">
+      <?!= incluir('Navegacion', {
+        paginaActiva: paginaActiva,
+        urlBase: urlBase,
+        correoActivo: correoActivo
+      }); ?>
+
+      <main class="oasis-main">
+        <div class="oasis-topbar">
+          <span class="oasis-topbar__titulo">Políticas y FAQ</span>
+          <span class="oasis-topbar__subtitulo">Reglas transversales a todas las piezas</span>
+        </div>
+        <div class="oasis-main__contenido">
+
+        <div id="alerta-politicas-faq"></div>
+
+        <!-- Spinner de carga (corrección de UI, 11-Jul-2026): cargarPoliticas()
+             y cargarFAQ() corren en paralelo; el overlay se oculta recién
+             cuando AMBAS resolvieron (éxito o error), ver completarCargaPF(). -->
+        <div class="oasis-spinner-contenedor">
+        <div class="oasis-grid oasis-grid--2">
+          <div class="oasis-card">
+            <h2>Políticas</h2>
+            <p class="oasis-texto-tenue" style="margin-top:-8px;">
+              Hoja <code>Politicas</code> (formato campo → valor, técnico §3.2).
+              Aplican a todas las piezas.
+            </p>
+            <div class="oasis-campo">
+              <label class="oasis-etiqueta" for="pol-checkin">check_in</label>
+              <input class="oasis-input" id="pol-checkin" type="text" value="">
+            </div>
+            <div class="oasis-campo">
+              <label class="oasis-etiqueta" for="pol-checkout">check_out</label>
+              <input class="oasis-input" id="pol-checkout" type="text" value="">
+            </div>
+            <div class="oasis-campo">
+              <label class="oasis-etiqueta" for="pol-mascotas">mascotas</label>
+              <input class="oasis-input" id="pol-mascotas" type="text" value="">
+            </div>
+            <div class="oasis-campo">
+              <label class="oasis-etiqueta" for="pol-direccion">direccion_exacta</label>
+              <input class="oasis-input" id="pol-direccion" type="text" value="">
+              <p class="oasis-ayuda">Uso interno de los dueños. El agente de WhatsApp nunca la revela sin pasar por <code>security_guard.py</code> y una reserva confirmada (técnico §4.3). Otros 8 campos reales de Politicas (formas_pago, requisitos_diario, requisitos_mensual, visitas, ruido, fumar, ubicacion_referencial, como_reservar) quedan pendientes de exponerse en esta pantalla — ver webapp/README.md.</p>
+            </div>
+            <button class="oasis-boton oasis-boton--primario" type="button" onclick="guardarPoliticasClick()">Guardar políticas</button>
+          </div>
+
+          <div class="oasis-card">
+            <h2>FAQ</h2>
+            <table class="oasis-tabla">
+              <thead>
+                <tr><th>Pregunta</th><th>Respuesta</th></tr>
+              </thead>
+              <tbody id="cuerpo-faq">
+                <tr><td colspan="2" class="oasis-texto-tenue">Cargando…</td></tr>
+              </tbody>
+            </table>
+            <button class="oasis-boton oasis-boton--secundario oasis-mt-3" type="button" onclick="agregarPreguntaFAQClick()">+ Agregar pregunta</button>
+          </div>
+        </div>
+          <div class="oasis-spinner-overlay" id="spinner-politicas-faq">
+            <div class="oasis-spinner"></div>
+          </div>
+        </div>
+
+        </div>
+      </main>
+    </div>
+
+    <script>
+      // ---------------------------------------------------------------
+      // Backend real: google.script.run contra webapp/PiezasServidor.gs
+      // (mismas funciones ya usadas por F5.3/F5.8, sin duplicar servidor).
+      // ---------------------------------------------------------------
+      var politicas = {};
+      var faq = [];
+
+      function mostrarError(mensaje) {
+        var caja = document.getElementById('alerta-politicas-faq');
+        caja.innerHTML = '<div class="oasis-alerta oasis-alerta--error">' + mensaje + '</div>';
+      }
+
+      function mostrarAviso(mensaje) {
+        var caja = document.getElementById('alerta-politicas-faq');
+        caja.innerHTML = '<div class="oasis-alerta oasis-alerta--info">' + mensaje + '</div>';
+      }
+
+      // --- Spinner de carga -----------------------------------------------
+      // cargarPoliticas() y cargarFAQ() se disparan en paralelo al final del
+      // archivo; el overlay solo se oculta cuando ambas resolvieron (éxito o
+      // error), no con la primera que responda.
+      var cargasPendientesPF_ = 2;
+      function completarCargaPF_() {
+        cargasPendientesPF_--;
+        if (cargasPendientesPF_ <= 0) {
+          document.getElementById('spinner-politicas-faq').classList.add('oasis-spinner-overlay--oculto');
+        }
+      }
+
+      // --- Políticas ------------------------------------------------------
+
+      function cargarPoliticas() {
+        google.script.run
+          .withSuccessHandler(function (politicasRecibidas) {
+            politicas = politicasRecibidas || {};
+            pintarPoliticas();
+            completarCargaPF_();
+          })
+          .withFailureHandler(function (error) {
+            mostrarError('No se pudieron cargar las políticas: ' + (error && error.message ? error.message : error));
+            completarCargaPF_();
+          })
+          .obtenerPoliticas();
+      }
+
+      function pintarPoliticas() {
+        document.getElementById('pol-checkin').value = politicas.check_in || '';
+        document.getElementById('pol-checkout').value = politicas.check_out || '';
+        document.getElementById('pol-mascotas').value = politicas.mascotas || '';
+        document.getElementById('pol-direccion').value = politicas.direccion_exacta || '';
+      }
+
+      function guardarPoliticasClick() {
+        var datos = {
+          check_in: document.getElementById('pol-checkin').value,
+          check_out: document.getElementById('pol-checkout').value,
+          mascotas: document.getElementById('pol-mascotas').value,
+          direccion_exacta: document.getElementById('pol-direccion').value
+        };
+        google.script.run
+          .withSuccessHandler(function (politicasActualizadas) {
+            politicas = politicasActualizadas || {};
+            pintarPoliticas();
+            mostrarAviso('Políticas guardadas.');
+          })
+          .withFailureHandler(function (error) {
+            mostrarError('No se pudieron guardar las políticas: ' + (error && error.message ? error.message : error));
+          })
+          .guardarPoliticas(datos);
+      }
+
+      // --- FAQ --------------------------------------------------------
+
+      function cargarFAQ() {
+        google.script.run
+          .withSuccessHandler(function (faqRecibida) {
+            faq = faqRecibida || [];
+            pintarFAQ();
+            completarCargaPF_();
+          })
+          .withFailureHandler(function (error) {
+            document.getElementById('cuerpo-faq').innerHTML = '<tr><td colspan="2">No se pudo cargar la FAQ.</td></tr>';
+            mostrarError('No se pudo cargar la FAQ: ' + (error && error.message ? error.message : error));
+            completarCargaPF_();
+          })
+          .obtenerFAQ();
+      }
+
+      function pintarFAQ() {
+        var cuerpo = document.getElementById('cuerpo-faq');
+        if (faq.length === 0) {
+          cuerpo.innerHTML = '<tr><td colspan="2" class="oasis-texto-tenue">Sin preguntas todavía.</td></tr>';
+          return;
+        }
+        cuerpo.innerHTML = faq.map(function (f) {
+          return '<tr><td>' + f.pregunta + '</td><td class="oasis-texto-secundario">' + f.respuesta + '</td></tr>';
+        }).join('');
+      }
+
+      function agregarPreguntaFAQClick() {
+        var pregunta = prompt('Pregunta:');
+        if (!pregunta) return;
+        var respuesta = prompt('Respuesta:');
+        if (!respuesta) return;
+        google.script.run
+          .withSuccessHandler(function (faqActualizada) {
+            faq = faqActualizada || [];
+            pintarFAQ();
+            mostrarAviso('Pregunta agregada a la FAQ.');
+          })
+          .withFailureHandler(function (error) {
+            mostrarError('No se pudo agregar la pregunta: ' + (error && error.message ? error.message : error));
+          })
+          .agregarPreguntaFAQ({ pregunta: pregunta, respuesta: respuesta });
+      }
+
+      cargarPoliticas();
+      cargarFAQ();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= incluir('Estilos'); ?>
+  </head>
+  <body>
+    <!--
+      F5.7 — Dashboard financiero + ocupación + gasto LLM. Ref.:
+      Docs/desarrollo_tecnico.md §6.7 (módulo 5), §6.2 (módulo
+      financiero: mismos datos que el reporte semanal de WhatsApp, no
+      agrega una fuente nueva) y §3.2 (hoja Metricas_Modelos: fecha,
+      telefono, modelo_usado, latencia_segundos, tokens_entrada,
+      tokens_salida, costo_usd, notas).
+
+      Es la pantalla de inicio tras el ingreso (equivalente al "Menú
+      principal" del mockup 00 — aquí resuelto por la navegación lateral
+      compartida, ver Navegacion.html).
+
+      Panel "Gasto LLM por modelo": presente en el mockup de palitos
+      (Docs/mockups_f5_palitos.md, pantalla 05, nota 2) pero AUSENTE del
+      mockup visual importado — se agrega aquí explícitamente porque
+      alimenta la decisión de F2.8 (Modo Copiloto A/B: qué modelo usar en
+      producción). Los datos son de EJEMPLO: `GoogleService` todavía no
+      tiene el método para escribir en Metricas_Modelos (pendiente
+      señalado en el tablero, tarjeta posterior a F2.8/F2.9) — cuando
+      exista, esta tabla se conecta a esa hoja real.
+
+      DATOS DE EJEMPLO ESTÁTICOS en el resto de la pantalla también
+      (misma nota que las pantallas anteriores) — mismos valores usados
+      en el mockup de referencia.
+
+      F5.13 — fix de grillas responsive (feedback de UI/UX del PO, ver
+      Docs/TABLERO.md): (1) las 4 tarjetas KPI ganan `.oasis-card--kpi`
+      (Estilos.html) para que "Ocupación" quede con el mismo
+      padding/min-height/tipografía que "Ingresos netos"/"Gastos"/"Neto"
+      sin depender del largo de cada valor; (2) el color de la etiqueta
+      y el valor de la tarjeta "Neto" (`.oasis-card--acento`) se
+      corrigen a `--color-exito`/`--color-texto-principal` (antes
+      `--color-acento`, que medía 3.54:1 de contraste sobre
+      `--color-fondo-secundario`, bajo el mínimo WCAG AA de 4.5:1); (3)
+      la fila "Ingresos netos por pieza/canal" + "Próximos vencimientos"
+      pasa de un `style="grid-template-columns: 1.5fr 1fr;"` inline (sin
+      breakpoint) a la clase `.oasis-grid--ingresos-vencimientos`, que sí
+      se apila a 1 columna bajo 900px (Ingresos netos primero, por orden
+      de documento).
+    -->
+    <div class="oasis-app">
+      <?!= incluir('Navegacion', {
+        paginaActiva: paginaActiva,
+        urlBase: urlBase,
+        correoActivo: correoActivo
+      }); ?>
+
+      <main class="oasis-main">
+        <div class="oasis-topbar">
+          <span class="oasis-topbar__titulo">Panel general</span>
+          <span class="oasis-topbar__subtitulo">Resumen ejecutivo</span>
+          <span class="oasis-topbar__extra oasis-badge oasis-badge--neutro">Julio 2026</span>
+        </div>
+        <div class="oasis-main__contenido">
+
+        <div class="oasis-grid oasis-grid--4">
+          <div class="oasis-card oasis-card--kpi">
+            <div class="oasis-kpi__etiqueta">Ocupación</div>
+            <div class="oasis-kpi__valor">78%</div>
+          </div>
+          <div class="oasis-card oasis-card--kpi">
+            <div class="oasis-kpi__etiqueta">Ingresos netos</div>
+            <div class="oasis-kpi__valor">$1.240.000</div>
+          </div>
+          <div class="oasis-card oasis-card--kpi">
+            <div class="oasis-kpi__etiqueta">Gastos</div>
+            <div class="oasis-kpi__valor">$180.000</div>
+          </div>
+          <div class="oasis-card oasis-card--kpi oasis-card--acento">
+            <div class="oasis-kpi__etiqueta">Neto</div>
+            <div class="oasis-kpi__valor">$1.060.000</div>
+          </div>
+        </div>
+
+        <div class="oasis-card oasis-card--destacada oasis-mt-4">
+          <div style="flex:1;">
+            <div style="font-weight: var(--peso-semi);">3 reservas por confirmar</div>
+            <div class="oasis-texto-secundario" style="font-size: var(--texto-sm);">M. Rojas (P1), Booking #4471 (P2), J. Peña (P1) esperan tu confirmación.</div>
+          </div>
+          <a class="oasis-boton oasis-boton--primario" href="<?= urlBase ?>?pagina=reservas" target="_top">Ir a bandeja &rarr;</a>
+        </div>
+
+        <div class="oasis-grid oasis-grid--ingresos-vencimientos oasis-mt-4">
+          <div class="oasis-card">
+            <h3>Ingresos netos por pieza / canal</h3>
+            <div class="oasis-barras">
+              <div class="oasis-barras__col"><div class="oasis-barras__valor" style="height:38%;"></div><div class="oasis-barras__etiqueta">P1 · air</div></div>
+              <div class="oasis-barras__col"><div class="oasis-barras__valor" style="height:32%;"></div><div class="oasis-barras__etiqueta">P1 · dir</div></div>
+              <div class="oasis-barras__col"><div class="oasis-barras__valor oasis-barras__valor--destacado" style="height:78%;"></div><div class="oasis-barras__etiqueta">P2 · men</div></div>
+              <div class="oasis-barras__col"><div class="oasis-barras__valor" style="height:24%;"></div><div class="oasis-barras__etiqueta">P3 · boo</div></div>
+            </div>
+          </div>
+
+          <div class="oasis-card">
+            <h3>Próximos vencimientos</h3>
+            <div class="oasis-flex" style="justify-content:space-between; background: var(--color-advertencia-suave); border-radius: var(--radio-md); padding: var(--espacio-3);">
+              <div>
+                <div style="font-weight: var(--peso-semi);">J. Peña · Pieza sur</div>
+                <div class="oasis-texto-secundario" style="font-size: var(--texto-xs);">pagado hasta 31-jul-2026</div>
+              </div>
+              <span class="oasis-badge oasis-badge--advertencia">vence en 4 d.</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="oasis-card oasis-mt-4">
+          <h3>Gasto LLM por modelo</h3>
+          <p class="oasis-texto-tenue" style="margin-top:-8px;">
+            Alimenta la decisión de F2.8 (Modo Copiloto A/B) — datos de <code>Metricas_Modelos</code>
+            (técnico §3.2). Presente en el mockup de palitos, agregado explícitamente aquí porque el
+            mockup visual no lo incluía.
+          </p>
+          <table class="oasis-tabla">
+            <thead>
+              <tr><th>Modelo</th><th>Costo acumulado (USD)</th><th>Latencia media</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Claude Haiku 4.5</td>
+                <td class="oasis-mono">$1,80</td>
+                <td class="oasis-mono">1,4 s</td>
+              </tr>
+              <tr>
+                <td>DeepSeek-V3</td>
+                <td class="oasis-mono">$0,90</td>
+                <td class="oasis-mono">2,1 s</td>
+              </tr>
+              <tr>
+                <td>Claude Sonnet 5 (respaldo/reversión automática)</td>
+                <td class="oasis-mono">$0,00</td>
+                <td class="oasis-mono">—</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        </div>
+      </main>
+    </div>
+  </body>
+</html>

@@ -145,6 +145,7 @@ def construir_servicio(
     ocupados_por_calendario: dict[str, list[dict]] | None = None,
     filas_politicas: list[list[str]] | None = None,
     filas_faq: list[list[str]] | None = None,
+    filas_metricas_modelos: list[list[str]] | None = None,
     reloj=None,
 ) -> tuple[GoogleService, FakeSheetsService, FakeCalendarService]:
     filas_por_hoja = {
@@ -152,6 +153,7 @@ def construir_servicio(
         "Politicas": filas_politicas or [],
         "FAQ": filas_faq or [],
         "Reservas": [],
+        "Metricas_Modelos": filas_metricas_modelos or [],
     }
     sheets_service = FakeSheetsService(filas_por_hoja)
     calendar_service = FakeCalendarService(ocupados_por_calendario)
@@ -455,3 +457,124 @@ def test_crear_prereserva_mensual_usa_tarifa_mes_como_monto():
     )
 
     assert resultado["monto"] == 250000
+
+
+# ---------------------------------------------------------------------------
+# Metricas_Modelos (F2.11)
+# ---------------------------------------------------------------------------
+def test_registrar_metrica_modelo_escribe_fila_correcta():
+    servicio, sheets_service, _ = construir_servicio([PIEZA_P1])
+
+    servicio.registrar_metrica_modelo(
+        fecha=dt.datetime(2026, 7, 11, 10, 30, 0),
+        telefono="+56911112222",
+        modelo_usado="claude-haiku-4-5-20251001",
+        latencia_segundos=0.85,
+        tokens_entrada=120,
+        tokens_salida=40,
+        costo_usd=0.0012,
+        notas="modo=autonomo clave=claude_haiku_4_5",
+    )
+
+    assert len(sheets_service.values_client.llamadas_append) == 1
+    fila_escrita = sheets_service.values_client.llamadas_append[0]
+    columnas = ESQUEMA_HOJAS["Metricas_Modelos"].columnas
+    fila_dict = dict(zip(columnas, fila_escrita))
+    assert fila_dict["fecha"] == "2026-07-11T10:30:00"
+    assert fila_dict["telefono"] == "+56911112222"
+    assert fila_dict["modelo_usado"] == "claude-haiku-4-5-20251001"
+    assert fila_dict["latencia_segundos"] == "0.85"
+    assert fila_dict["tokens_entrada"] == "120"
+    assert fila_dict["tokens_salida"] == "40"
+    assert fila_dict["costo_usd"] == "0.0012"
+    assert fila_dict["notas"] == "modo=autonomo clave=claude_haiku_4_5"
+
+
+def test_registrar_metrica_modelo_acepta_fecha_como_string():
+    servicio, sheets_service, _ = construir_servicio([PIEZA_P1])
+
+    servicio.registrar_metrica_modelo(
+        fecha="2026-07-11",
+        telefono="+56911112222",
+        modelo_usado="deepseek-chat",
+        latencia_segundos=1.2,
+        tokens_entrada=90,
+        tokens_salida=15,
+        costo_usd=0.0001,
+    )
+
+    fila_escrita = sheets_service.values_client.llamadas_append[0]
+    columnas = ESQUEMA_HOJAS["Metricas_Modelos"].columnas
+    fila_dict = dict(zip(columnas, fila_escrita))
+    assert fila_dict["fecha"] == "2026-07-11"
+    assert fila_dict["notas"] == ""  # notas es opcional, default ""
+
+
+def test_obtener_metricas_modelos_devuelve_filas_como_dicts():
+    filas = [
+        [
+            "2026-07-11T10:00:00",
+            "+56911112222",
+            "claude-sonnet-5",
+            "1.1",
+            "100",
+            "30",
+            "0.002",
+            "modo=copiloto_ab",
+        ],
+        [
+            "2026-07-11T10:05:00",
+            "+56933334444",
+            "deepseek-chat",
+            "0.6",
+            "80",
+            "10",
+            "0.0001",
+            "",
+        ],
+    ]
+    servicio, _, _ = construir_servicio([PIEZA_P1], filas_metricas_modelos=filas)
+
+    metricas = servicio.obtener_metricas_modelos()
+
+    assert len(metricas) == 2
+    assert metricas[0]["telefono"] == "+56911112222"
+    assert metricas[0]["modelo_usado"] == "claude-sonnet-5"
+    assert metricas[1]["modelo_usado"] == "deepseek-chat"
+
+
+def test_obtener_metricas_modelos_hoja_vacia_devuelve_lista_vacia():
+    servicio, _, _ = construir_servicio([PIEZA_P1])
+
+    assert servicio.obtener_metricas_modelos() == []
+
+
+def test_obtener_metricas_modelos_no_usa_cache():
+    """A diferencia de Piezas/Politicas/FAQ, cada lectura de
+    Metricas_Modelos debe golpear Sheets de verdad (ver docstring del
+    método) -- se verifica llamando dos veces y confirmando 2 lecturas."""
+    filas = [
+        [
+            "2026-07-11T10:00:00",
+            "+56911112222",
+            "claude-sonnet-5",
+            "1.1",
+            "100",
+            "30",
+            "0.002",
+            "",
+        ]
+    ]
+    servicio, sheets_service, _ = construir_servicio(
+        [PIEZA_P1], filas_metricas_modelos=filas
+    )
+
+    servicio.obtener_metricas_modelos()
+    servicio.obtener_metricas_modelos()
+
+    llamadas_a_metricas = [
+        rango
+        for rango in sheets_service.values_client.llamadas_get
+        if "Metricas_Modelos" in rango
+    ]
+    assert len(llamadas_a_metricas) == 2

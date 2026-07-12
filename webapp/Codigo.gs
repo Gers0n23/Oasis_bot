@@ -2,11 +2,15 @@
  * Punto de entrada de la Web App de gestión (Google Apps Script, HTML
  * Service). Historia F5.1 — Docs/desarrollo_tecnico.md §6.7.
  *
- * Por ahora sirve únicamente la Guía de Estilo (GuiaDeEstilo.html), que
- * es la validación visual del sistema de diseño "Claude Design" (paleta,
- * tipografía, espaciados y componentes base definidos en Estilos.html).
- * Las pantallas reales de negocio (Piezas/Reservas/Recibos/CRM/Dashboard)
- * llegan con F5.3-F5.7 y reusarán `incluir('Estilos')` de la misma forma.
+ * Enruta por el parámetro de query `pagina` (patrón estándar de Apps
+ * Script para Web Apps multi-página: no hay enrutador de cliente, la
+ * "navegación" son enlaces reales `<a href="...">?pagina=x"
+ * target="_top">` que vuelven a pedirle a `doGet` la página siguiente —
+ * ver `Navegacion.html` y la nota de implementación F5.3 en
+ * `webapp/README.md`). `PAGINAS_` mapea el valor de query al nombre del
+ * archivo .html a evaluar; si `pagina` no viene o no está en el mapa, se
+ * sirve `dashboard` (pantalla de inicio tras el ingreso, igual que en el
+ * mockup de referencia).
  *
  * Control de acceso (decisión del PO, 11-Jul-2026 — Opción A, ver
  * README.md "Permisos de acceso"): `appsscript.json` usa
@@ -15,26 +19,66 @@
  * de un dominio Workspace), y `doGet` filtra en código con
  * `verificarAcceso_()` antes de servir cualquier contenido: solo las
  * cuentas Google presentes en `CORREOS_AUTORIZADOS` (más abajo) ven la
- * Guía de Estilo; cualquier otra cuenta recibe una página de "Acceso no
+ * app; cualquier otra cuenta recibe una página de "Acceso no
  * autorizado". El filtro es fail-closed: si la lista está vacía (estado
  * actual, placeholder) o el correo del visitante no aparece en ella, se
- * deniega.
+ * deniega. La verificación corre en CADA petición `doGet`, incluida
+ * cada navegación entre páginas — no hay forma de "saltarse" el guardia
+ * cambiando el query param.
  */
+var PAGINAS_ = {
+  dashboard: { archivo: 'Dashboard', titulo: 'Oasis Bot — Dashboard' },
+  // Corrección de diseño (11-Jul-2026, técnico §6.7): F5.15/F5.16.a habían
+  // fusionado "Piezas"/"Políticas y FAQ" y "Reservas por día"/"Alojamientos
+  // Mensuales" en dos pantallas combinadas con acordeones de CONTENIDO
+  // (`Configuraciones.html`, `Alojamientos.html`). El PO aclaró que el
+  // desplegable pedido va en el SIDEBAR de navegación (`Navegacion.html`),
+  // no en el contenido: cada sección vuelve a ser una página real y
+  // distinta. `configuraciones` y `alojamientos` ya NO son claves de
+  // página — son solo etiquetas visuales de grupo en el sidebar (ver
+  // Navegacion.html). `Configuraciones.html`/`Alojamientos.html` (los
+  // archivos combinados) quedan retirados del mapa, marcados "RETIRADO"
+  // en su cabecera, igual criterio que ya se aplicó antes a Piezas.html/
+  // Reservas.html — ver decisión completa en webapp/README.md.
+  piezas: { archivo: 'Piezas', titulo: 'Oasis Bot — Piezas' },
+  'politicas-faq': { archivo: 'PoliticasFaq', titulo: 'Oasis Bot — Políticas y FAQ' },
+  reservas: { archivo: 'Reservas', titulo: 'Oasis Bot — Reservas por día' },
+  'alojamientos-mensuales': { archivo: 'AlojamientosMensuales', titulo: 'Oasis Bot — Alojamientos Mensuales' },
+  clientes: { archivo: 'Clientes', titulo: 'Oasis Bot — Clientes' }
+  // F5.18: se retira la clave `guia` (Guía de Estilo, F5.1) — ya cumplió
+  // su función de validar el sistema de diseño y no forma parte del
+  // flujo real de negocio; el archivo se elimina del repo.
+};
+var PAGINA_POR_DEFECTO_ = 'dashboard';
+
 function doGet(peticion) {
   var correoAutorizado = verificarAcceso_();
   if (!correoAutorizado) {
-    return HtmlService.createHtmlOutput(
-      '<p style="font-family: sans-serif; padding: 2rem;">' +
-        'Acceso no autorizado. Esta aplicación está restringida a las ' +
-        'cuentas Google de los dueños del negocio. Si crees que deberías ' +
-        'tener acceso, contacta al administrador del sistema.' +
-        '</p>'
-    ).setTitle('Oasis Bot — Acceso no autorizado');
+    var correoVisitante = Session.getActiveUser().getEmail() || '';
+    var plantillaAcceso = HtmlService.createTemplateFromFile('Acceso');
+    plantillaAcceso.correoActivo = correoVisitante;
+    plantillaAcceso.urlBase = ScriptApp.getService().getUrl();
+    return plantillaAcceso
+      .evaluate()
+      .setTitle('Oasis Bot — Acceso no autorizado')
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1');
   }
 
-  return HtmlService.createTemplateFromFile('GuiaDeEstilo')
+  var clavePagina = (peticion && peticion.parameter && peticion.parameter.pagina) || PAGINA_POR_DEFECTO_;
+  var pagina = PAGINAS_[clavePagina] || PAGINAS_[PAGINA_POR_DEFECTO_];
+  var claveActiva = PAGINAS_[clavePagina] ? clavePagina : PAGINA_POR_DEFECTO_;
+
+  var plantilla = HtmlService.createTemplateFromFile(pagina.archivo);
+  // Variables disponibles dentro de cada página vía scriptlets `<?= ... ?>`
+  // y que cada página reenvía a `incluir('Navegacion', {...})` para pintar
+  // la barra lateral compartida (ver Navegacion.html).
+  plantilla.paginaActiva = claveActiva;
+  plantilla.urlBase = ScriptApp.getService().getUrl();
+  plantilla.correoActivo = correoAutorizado;
+
+  return plantilla
     .evaluate()
-    .setTitle('Oasis Bot — Guía de estilo')
+    .setTitle(pagina.titulo)
     .setFaviconUrl('https://www.google.com/images/icons/product/sheets-32.png')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
@@ -95,7 +139,29 @@ function verificarAcceso_() {
  * documentado también en README.md de esta carpeta). Toda página nueva
  * debe usar `<?!= incluir('Estilos'); ?>` dentro de su <head> en vez de
  * declarar CSS propio.
+ *
+ * Extensión aditiva (F5.3, no rompe el uso existente `incluir('Estilos')`):
+ * acepta un segundo parámetro opcional `datos` (objeto plano). Si viene,
+ * el parcial se evalúa como plantilla propia (con sus propios scriptlets
+ * `<?= ... ?>`/`<?!= ... ?>`) en vez de insertarse como HTML estático —
+ * lo usa `Navegacion.html` para resaltar el item activo y construir los
+ * enlaces reales de navegación (`urlBase` + `?pagina=...`) sin duplicar
+ * el markup del sidebar en cada página de negocio (F5.3-F5.7).
+ *
+ * `datos` se expone a la plantilla incluida como una única propiedad
+ * `plantilla.datos` (en vez de recorrer sus claves con `for...in` y
+ * asignar cada una como propiedad suelta del `HtmlTemplate`): es el
+ * patrón documentado por Google para pasar variables a una plantilla
+ * evaluada dentro de otra (ver "Templated HTML" en la guía oficial de
+ * Apps Script) y evita depender de asignación dinámica de propiedades
+ * sobre un objeto host de Apps Script, que no está garantizada de la
+ * misma forma que sobre un objeto JS plano.
  */
-function incluir(nombreArchivo) {
+function incluir(nombreArchivo, datos) {
+  if (datos) {
+    var plantilla = HtmlService.createTemplateFromFile(nombreArchivo);
+    plantilla.datos = datos;
+    return plantilla.evaluate().getContent();
+  }
   return HtmlService.createHtmlOutputFromFile(nombreArchivo).getContent();
 }

@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= incluir('Estilos'); ?>
+  </head>
+  <body>
+    <!--
+      Corrección de diseño (11-Jul-2026, sesión posterior a F5.15/F5.16.a,
+      técnico §6.7): F5.16.a había reemplazado esta pantalla por un
+      acordeón de contenido dentro de `Alojamientos.html`, malinterpretando
+      el feedback de UI/UX del PO. El PO aclaró que el desplegable debía
+      vivir en el SIDEBAR de navegación (`Navegacion.html`), no en el
+      contenido — "Reservas por día" y "Alojamientos Mensuales" debían
+      seguir siendo páginas reales y distintas. Esta pantalla queda
+      restaurada como página propia (`?pagina=reservas`); "Alojamientos
+      Mensuales" se separó a su propio archivo `AlojamientosMensuales.html`.
+      Ver detalle en `webapp/README.md` y en `Docs/desarrollo_tecnico.md`.
+
+      F5.4 — Bandeja de aprobación de Reservas + calendario visual por
+      pieza. Ref.: Docs/desarrollo_tecnico.md §6.7 (módulo 2) y §3.2
+      (hoja Reservas: id_pieza, nombre_huesped, canal, fecha_inicio,
+      fecha_fin, estado).
+
+      F5.9 — Backend real: esta pantalla ya NO usa arreglos *_EJEMPLO.
+      Lee/escribe la hoja real "Reservas" vía `google.script.run` contra
+      las funciones de servidor de `webapp/ReservasServidor.gs` (que a
+      su vez usa SpreadsheetApp.getActiveSpreadsheet(), ya
+      container-bound desde F5.1) y renombra/borra el evento
+      correspondiente en Google Calendar. Cada acción real queda en la
+      hoja "Auditoria" (webapp/Auditoria.gs, quién/qué/cuándo).
+
+      Regla de oro (técnico §4.3/§6.7): "Confirmar" solo cambia
+      `estado` de prereserva a confirmada — NUNCA borra una fila, y
+      siempre lo ejecuta un humano (nunca el bot). El calendario de la
+      derecha es de solo lectura (espejo de Calendar/iCal, técnico §3.3):
+      bloquear fechas por mantención se hace desde Piezas, no arrastrando
+      celdas aquí (nota 2 del mockup de palitos 02).
+
+      Fuera de alcance de esta tarjeta (documentado también en
+      webapp/README.md y en el encabezado de ReservasServidor.gs):
+      el envío por WhatsApp de la confirmación con la dirección exacta
+      al huésped (técnico §6.1) depende de F2.1/F2.2, aún bloqueadas por
+      el PO — queda un TODO(F2.1/F2.2) explícito en el servidor.
+    -->
+    <div class="oasis-app">
+      <?!= incluir('Navegacion', {
+        paginaActiva: paginaActiva,
+        urlBase: urlBase,
+        correoActivo: correoActivo
+      }); ?>
+
+      <main class="oasis-main">
+        <div class="oasis-topbar">
+          <span class="oasis-topbar__titulo">Bandeja de reservas</span>
+          <span class="oasis-topbar__subtitulo">Solo tú confirmas o rechazas</span>
+        </div>
+        <div class="oasis-main__contenido">
+
+        <div id="alerta-reservas"></div>
+
+        <div class="oasis-flex oasis-flex-gap-2 oasis-mb-3" id="filtros-pieza">
+          <!-- botones de filtro generados por JS a partir de las piezas reales -->
+        </div>
+
+        <!-- Spinner de carga (corrección de UI, 11-Jul-2026): cargarPiezas()
+             y cargarReservas() corren en paralelo; el overlay se oculta
+             recién cuando AMBAS resolvieron (éxito o error), ver
+             completarCargaReservas_(). -->
+        <div class="oasis-spinner-contenedor">
+        <div class="oasis-grid" style="grid-template-columns: 1.6fr 1fr;">
+          <div class="oasis-card" style="padding:0;">
+            <div style="padding: var(--espacio-3) var(--espacio-4); border-bottom: 1px solid var(--color-borde); font-weight: var(--peso-semi);">
+              Por confirmar (<span id="contador-filtradas">0</span>)
+            </div>
+            <table class="oasis-tabla">
+              <thead>
+                <tr><th>Huésped</th><th>Pieza</th><th>Fechas</th><th>Canal</th><th style="text-align:right;">Acción</th></tr>
+              </thead>
+              <tbody id="cuerpo-reservas">
+                <tr><td colspan="5" class="oasis-texto-tenue">Cargando…</td></tr>
+              </tbody>
+            </table>
+            <div id="sin-reservas" class="oasis-texto-tenue" style="padding: var(--espacio-5); text-align:center; display:none;">
+              No hay reservas pendientes para esta pieza.
+            </div>
+          </div>
+
+          <div class="oasis-card">
+            <h3 style="margin-bottom:2px;">Calendario — <span id="calendario-pieza-nombre">—</span></h3>
+            <div class="oasis-flex" style="align-items:center; justify-content:space-between; margin-top:0;">
+              <p class="oasis-texto-tenue" style="margin:0;" id="calendario-mes-actual">solo lectura</p>
+              <div class="oasis-flex oasis-flex-gap-2">
+                <button class="oasis-boton oasis-boton--secundario oasis-boton--icono" type="button" title="Mes anterior" onclick="cambiarMesCalendario(-1)">&#8592;</button>
+                <button class="oasis-boton oasis-boton--secundario oasis-boton--icono" type="button" title="Mes actual" onclick="irAMesActual()">&#8226;</button>
+                <button class="oasis-boton oasis-boton--secundario oasis-boton--icono" type="button" title="Mes siguiente" onclick="cambiarMesCalendario(1)">&#8594;</button>
+              </div>
+            </div>
+            <div class="oasis-calendario-mini oasis-mt-2" id="calendario-cabecera">
+              <div class="oasis-calendario-mini__cabecera">L</div>
+              <div class="oasis-calendario-mini__cabecera">M</div>
+              <div class="oasis-calendario-mini__cabecera">M</div>
+              <div class="oasis-calendario-mini__cabecera">J</div>
+              <div class="oasis-calendario-mini__cabecera">V</div>
+              <div class="oasis-calendario-mini__cabecera">S</div>
+              <div class="oasis-calendario-mini__cabecera">D</div>
+            </div>
+            <div class="oasis-calendario-mini oasis-mt-2" id="calendario-dias"></div>
+            <div class="oasis-flex oasis-flex-gap-2 oasis-mt-3" style="font-size: var(--texto-xs); color: var(--color-texto-secundario);">
+              <span style="width:10px;height:10px;border-radius:3px;background:var(--color-error);display:inline-block;"></span>
+              ocupado (prereserva/confirmada — espejo de Calendar/iCal)
+            </div>
+          </div>
+        </div>
+          <div class="oasis-spinner-overlay" id="spinner-reservas">
+            <div class="oasis-spinner"></div>
+          </div>
+        </div>
+        </div>
+      </main>
+    </div>
+
+    <script>
+      // ---------------------------------------------------------------
+      // F5.9 — Backend real. Todas las lecturas/escrituras pasan por
+      // google.script.run contra webapp/ReservasServidor.gs (y
+      // webapp/PiezasServidor.gs para la lista de piezas del filtro). No
+      // quedan arreglos *_EJEMPLO: `reservas`/`piezas` se llenan con la
+      // respuesta real del servidor.
+      // ---------------------------------------------------------------
+      var reservas = [];
+      var piezas = [];
+      var filtroPieza = 'todas';
+
+      // Estado del calendario visual: mes/año que se está mostrando.
+      // Antes saltaba automáticamente al mes de la primera reserva
+      // ocupada, lo que confundía (ej. mostrar septiembre estando en
+      // julio, sin forma de volver atrás). Ahora siempre arranca en el
+      // mes actual y solo cambia con las flechas ← / → (corrección
+      // puntual pedida por el PO, sin tarjeta numerada).
+      var hoyCalendario = new Date();
+      var anioCalendario = hoyCalendario.getFullYear();
+      var mesCalendario = hoyCalendario.getMonth();
+
+      function mostrarError(mensaje) {
+        document.getElementById('alerta-reservas').innerHTML =
+          '<div class="oasis-alerta oasis-alerta--error">' + mensaje + '</div>';
+      }
+
+      function avisar(mensaje, tipo) {
+        document.getElementById('alerta-reservas').innerHTML =
+          '<div class="oasis-alerta oasis-alerta--' + (tipo || 'exito') + '">' + mensaje + '</div>';
+      }
+
+      // --- Spinner de carga -------------------------------------------
+      // cargarPiezas() y cargarReservas() se disparan en paralelo al final
+      // del archivo; el overlay solo se oculta cuando ambas resolvieron
+      // (éxito o error), no con la primera que responda. Las acciones
+      // posteriores (confirmar/rechazar) no vuelven a mostrarlo: usan su
+      // propio feedback vía avisar()/mostrarError().
+      var cargasPendientesReservas_ = 2;
+      function completarCargaReservas_() {
+        cargasPendientesReservas_--;
+        if (cargasPendientesReservas_ <= 0) {
+          document.getElementById('spinner-reservas').classList.add('oasis-spinner-overlay--oculto');
+        }
+      }
+
+      function cargarPiezas() {
+        google.script.run
+          .withSuccessHandler(function (piezasRecibidas) {
+            piezas = piezasRecibidas || [];
+            pintarFiltros();
+            pintarCalendario();
+            completarCargaReservas_();
+          })
+          .withFailureHandler(function (error) {
+            mostrarError('No se pudieron cargar las piezas para el filtro: ' + (error && error.message ? error.message : error));
+            completarCargaReservas_();
+          })
+          .obtenerPiezas();
+      }
+
+      function cargarReservas() {
+        google.script.run
+          .withSuccessHandler(function (reservasRecibidas) {
+            reservas = reservasRecibidas || [];
+            pintarTabla();
+            pintarCalendario();
+            completarCargaReservas_();
+          })
+          .withFailureHandler(function (error) {
+            document.getElementById('cuerpo-reservas').innerHTML = '<tr><td colspan="5">No se pudieron cargar las reservas.</td></tr>';
+            mostrarError('Error al cargar reservas: ' + (error && error.message ? error.message : error));
+            completarCargaReservas_();
+          })
+          .obtenerReservas();
+      }
+
+      function pintarFiltros() {
+        var claves = ['todas'].concat(piezas.map(function (p) { return p.id_pieza; }));
+        var cont = document.getElementById('filtros-pieza');
+        cont.innerHTML = '';
+        var etiqueta = document.createElement('span');
+        etiqueta.className = 'oasis-texto-secundario';
+        etiqueta.style.fontSize = 'var(--texto-sm)';
+        etiqueta.textContent = 'Ver pieza:';
+        cont.appendChild(etiqueta);
+        claves.forEach(function (clave) {
+          var boton = document.createElement('button');
+          boton.type = 'button';
+          boton.className = 'oasis-boton ' + (filtroPieza === clave ? 'oasis-boton--primario' : 'oasis-boton--secundario');
+          boton.textContent = clave === 'todas' ? 'Todas' : clave;
+          boton.onclick = function () { filtroPieza = clave; pintarFiltros(); pintarTabla(); pintarCalendario(); };
+          cont.appendChild(boton);
+        });
+      }
+
+      // Solo la bandeja "Por confirmar" muestra prereservas pendientes
+      // (técnico §6.7, módulo 2) — las ya confirmadas/canceladas/
+      // finalizadas no vuelven a aparecer aquí, pero sí se consideran
+      // ocupadas en el calendario visual (prereserva + confirmada).
+      function reservasPendientes() {
+        return reservas.filter(function (r) {
+          var pasaFiltroPieza = filtroPieza === 'todas' || r.id_pieza === filtroPieza;
+          return pasaFiltroPieza && r.estado === 'prereserva';
+        });
+      }
+
+      function formatearRangoFechas(r) {
+        return (r.fecha_inicio || '?') + ' → ' + (r.fecha_fin || '?');
+      }
+
+      function pintarTabla() {
+        var filtradas = reservasPendientes();
+        document.getElementById('contador-filtradas').textContent = filtradas.length;
+        var cuerpo = document.getElementById('cuerpo-reservas');
+        cuerpo.innerHTML = '';
+        filtradas.forEach(function (r) {
+          var fila = document.createElement('tr');
+          fila.innerHTML =
+            '<td>' + r.nombre_huesped + '</td>' +
+            '<td>' + r.id_pieza + '</td>' +
+            '<td>' + formatearRangoFechas(r) + '</td>' +
+            '<td>' + r.canal + '</td>' +
+            '<td style="text-align:right;">' +
+              '<button class="oasis-boton oasis-boton--primario oasis-boton--icono" type="button" title="Confirmar" onclick="confirmarReservaClick(\'' + r.id + '\')">&#10003;</button> ' +
+              '<button class="oasis-boton oasis-boton--secundario oasis-boton--icono" type="button" title="Rechazar" onclick="rechazarReservaClick(\'' + r.id + '\')">&#10005;</button>' +
+            '</td>';
+          cuerpo.appendChild(fila);
+        });
+        document.getElementById('sin-reservas').style.display = filtradas.length === 0 ? 'block' : 'none';
+      }
+
+      // Calendario visual: muestra siempre el mes navegado con las
+      // flechas (anioCalendario/mesCalendario, arranca en el mes
+      // actual), marcando como ocupados los días cubiertos por
+      // reservas prereserva/confirmada (espejo de Calendar/iCal,
+      // técnico §3.3) — no depende de que la fila traiga aún el evento
+      // de Calendar, solo de fecha_inicio/fecha_fin de Reservas.
+      function cambiarMesCalendario(delta) {
+        mesCalendario += delta;
+        if (mesCalendario > 11) { mesCalendario = 0; anioCalendario += 1; }
+        if (mesCalendario < 0) { mesCalendario = 11; anioCalendario -= 1; }
+        pintarCalendario();
+      }
+
+      function irAMesActual() {
+        var hoy = new Date();
+        anioCalendario = hoy.getFullYear();
+        mesCalendario = hoy.getMonth();
+        pintarCalendario();
+      }
+
+      function pintarCalendario() {
+        var piezaCalendario = filtroPieza === 'todas' ? (piezas[0] ? piezas[0].id_pieza : null) : filtroPieza;
+        document.getElementById('calendario-pieza-nombre').textContent = piezaCalendario || '—';
+        if (!piezaCalendario) {
+          document.getElementById('calendario-dias').innerHTML = '';
+          return;
+        }
+
+        var ocupacionesPieza = reservas.filter(function (r) {
+          return r.id_pieza === piezaCalendario && (r.estado === 'prereserva' || r.estado === 'confirmada');
+        });
+
+        var anio = anioCalendario;
+        var mes = mesCalendario;
+
+        var nombresMes = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+        document.getElementById('calendario-mes-actual').textContent = nombresMes[mes] + ' ' + anio + ' · solo lectura';
+
+        var diasEnMes = new Date(anio, mes + 1, 0).getDate();
+        var ocupados = {};
+        ocupacionesPieza.forEach(function (r) {
+          if (!r.fecha_inicio || !r.fecha_fin) return;
+          var inicio = new Date(r.fecha_inicio + 'T00:00:00');
+          var fin = new Date(r.fecha_fin + 'T00:00:00'); // fin exclusivo (técnico §3.3)
+          for (var d = new Date(inicio); d < fin; d.setDate(d.getDate() + 1)) {
+            if (d.getFullYear() === anio && d.getMonth() === mes) {
+              ocupados[d.getDate()] = true;
+            }
+          }
+        });
+
+        // Primer día del mes: 0 (domingo) .. 6 (sábado) en JS; se
+        // convierte a relleno lunes-primero como en el mockup.
+        var primerDiaSemana = (new Date(anio, mes, 1).getDay() + 6) % 7;
+        var cont = document.getElementById('calendario-dias');
+        cont.innerHTML = '';
+        for (var relleno = 0; relleno < primerDiaSemana; relleno++) {
+          cont.appendChild(document.createElement('div'));
+        }
+        for (var dia = 1; dia <= diasEnMes; dia++) {
+          var celda = document.createElement('div');
+          celda.className = 'oasis-calendario-mini__dia' + (ocupados[dia] ? ' oasis-calendario-mini__dia--ocupado' : '');
+          celda.textContent = dia;
+          cont.appendChild(celda);
+        }
+      }
+
+      function confirmarReservaClick(id) {
+        if (!confirm('¿Confirmar la reserva ' + id + '? Esto cambia el estado a "confirmada" y renombra el evento en Calendar.')) return;
+        google.script.run
+          .withSuccessHandler(function (resultado) {
+            reservas = (resultado && resultado.reservas) || [];
+            pintarTabla();
+            pintarCalendario();
+            var mensaje = 'Reserva ' + id + ' confirmada.' + (resultado && resultado.avisoCalendario ? resultado.avisoCalendario : '') +
+              ' Pendiente: notificar al huésped por WhatsApp con la dirección exacta (fuera de alcance hasta F2.1/F2.2, técnico §6.1).';
+            avisar(mensaje, resultado && resultado.avisoCalendario ? 'advertencia' : 'exito');
+          })
+          .withFailureHandler(function (error) {
+            mostrarError('No se pudo confirmar la reserva ' + id + ': ' + (error && error.message ? error.message : error));
+          })
+          .confirmarReserva(id);
+      }
+
+      function rechazarReservaClick(id) {
+        var motivo = prompt('Motivo del rechazo (opcional):') || '';
+        if (!confirm('¿Rechazar la reserva ' + id + '? El evento se libera en Calendar; la fila queda en "cancelada" (nunca se borra).')) return;
+        google.script.run
+          .withSuccessHandler(function (resultado) {
+            reservas = (resultado && resultado.reservas) || [];
+            pintarTabla();
+            pintarCalendario();
+            avisar('Reserva ' + id + ' rechazada.' + (resultado && resultado.avisoCalendario ? resultado.avisoCalendario : ''), resultado && resultado.avisoCalendario ? 'advertencia' : 'advertencia');
+          })
+          .withFailureHandler(function (error) {
+            mostrarError('No se pudo rechazar la reserva ' + id + ': ' + (error && error.message ? error.message : error));
+          })
+          .rechazarReserva(id, motivo);
+      }
+
+      cargarPiezas();
+      cargarReservas();
+    </script>
+  </body>
+</html>

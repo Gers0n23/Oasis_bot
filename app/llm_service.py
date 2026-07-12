@@ -94,11 +94,41 @@ Tarjeta F2.8 ("Modo Copiloto A/B", §4.5) agrega, también de forma aditiva:
   un solo mensaje del cliente que dispare `crear_prereserva` generaría 3
   eventos de Calendar y 3 filas duplicadas en `Reservas`. Ver
   `app/copiloto_ab.py` para el detalle de cómo se usa este flag.
+
+Tarjeta F2.11 (cierre de pendientes técnicos ya identificados, ver
+Docs/TABLERO.md) agrega, también de forma aditiva:
+
+- `AgenteLLM` gana el parámetro opcional de constructor `filtrar_respuesta`
+  (callable `str -> str`, `None` por defecto). Resuelve el `TODO(F2.7)` de
+  `procesar_mensaje`/`procesar_mensaje_detallado`: si se entrega, el texto
+  final se pasa por él antes de devolverse (se aplica incluso a los
+  mensajes fijos de error/tope de gasto -- son inofensivos para el filtro,
+  no contienen dirección ni confirmaciones, así que no hace falta
+  distinguir el caso). Deliberadamente NO se importa `GuardiaSeguridad`
+  (`app/security_guard.py`) directamente en este módulo -- se mantiene la
+  misma filosofía de bajo acoplamiento que `obtener_contenido_cacheable`
+  (un callable neutro, no una clase concreta) -- pero
+  `GuardiaSeguridad.filtrar_respuesta` calza exactamente con la firma
+  esperada, así que conectarlo es trivial:
+  `AgenteLLM(..., filtrar_respuesta=guardia_seguridad.filtrar_respuesta)`.
+  Si no se entrega (valor por defecto), el comportamiento es idéntico a
+  F2.5-F2.9 (nadie filtra el texto todavía) -- sigue siendo responsabilidad
+  del llamador (el futuro webhook, F2.2) construir la `GuardiaSeguridad`
+  con la `direccion_exacta` real de `Politicas` y pasarla aquí, o filtrar
+  aparte si lo prefiere.
+- `ContadorGastoDiarioFirestore`: implementación real (respaldada por
+  Cloud Firestore) de la interfaz `ContadorGastoDiario`, reemplazo apto
+  para producción de `ContadorGastoDiarioMemoria` en Cloud Run con
+  `min-instances=0` (el contador en memoria se resetea en cada cold
+  start; Firestore es compartido entre instancias). Ver su docstring más
+  abajo para el detalle de diseño (documento por fecha + incremento
+  atómico + fallo abierto ante errores de red).
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import os
 import time
 from abc import ABC, abstractmethod
@@ -106,6 +136,8 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Optional, Protocol
 
 from app.google_service import ErrorGoogleService, GoogleService
+
+logger = logging.getLogger("oasis_bot.llm_service")
 
 # ---------------------------------------------------------------------------
 # Configuración del agente (system prompt parametrizable, §4.4)
@@ -749,11 +781,10 @@ def crear_proveedor_llm(
 # ---------------------------------------------------------------------------
 class ContadorGastoDiario(Protocol):
     """Interfaz del contador de costo acumulado del día. El documento
-    técnico pide que viva en Firestore (§4.2); en este entorno de
-    desarrollo no hay Firestore real disponible, así que se define esta
-    interfaz mínima para que la implementación real se conecte después
-    (probablemente en una tarjeta de infraestructura de Fase 2) sin tocar
-    `AgenteLLM`."""
+    técnico pide que viva en Firestore (§4.2). `ContadorGastoDiarioFirestore`
+    (F2.11, más abajo) es la implementación real conectable por esta misma
+    interfaz, sin tocar `AgenteLLM`; `ContadorGastoDiarioMemoria` sigue
+    disponible para desarrollo/pruebas."""
 
     def costo_acumulado_hoy(self) -> float: ...
 
@@ -788,6 +819,130 @@ class ContadorGastoDiarioMemoria:
     def registrar_costo(self, monto_usd: float) -> None:
         self._revisar_reinicio_diario()
         self._costo_acumulado_usd += monto_usd
+
+
+# Nombre de colección por defecto en Firestore para el contador de gasto
+# diario (F2.11). Un documento por día (id = fecha ISO AAAA-MM-DD), campo
+# `costo_acumulado_usd` -- así "el día cambia" simplemente pasando a leer/
+# escribir un documento distinto, sin necesidad de lógica de reinicio como
+# en `ContadorGastoDiarioMemoria`.
+COLECCION_FIRESTORE_GASTO_LLM_DEFECTO = "gasto_llm_diario"
+
+# Nombre del campo dentro del documento diario.
+_CAMPO_COSTO_ACUMULADO = "costo_acumulado_usd"
+
+
+def _incremento_firestore_defecto(monto_usd: float) -> Any:
+    """Fábrica por defecto del valor de incremento atómico de Firestore
+    (`firestore.Increment`). Import perezoso: el SDK `google-cloud-
+    firestore` no se necesita para las pruebas (que inyectan `cliente` y
+    `fabrica_incremento` con dobles de prueba, ver
+    `tests/test_llm_service.py`), solo en producción."""
+    from google.cloud import firestore  # import perezoso
+
+    return firestore.Increment(monto_usd)
+
+
+class ContadorGastoDiarioFirestore:
+    """Implementación real (Cloud Firestore) del tope de gasto LLM diario
+    (§4.2), apta para producción en Cloud Run con `min-instances=0` --
+    a diferencia de `ContadorGastoDiarioMemoria` (en memoria del proceso,
+    se resetea en cada cold start), el contador vive en un documento
+    compartido entre todas las instancias.
+
+    Diseño:
+
+    - **Un documento por día** (colección `coleccion`, id = fecha ISO
+      `AAAA-MM-DD` según `reloj_fecha`, inyectable para pruebas
+      deterministas -- mismo patrón que `ContadorGastoDiarioMemoria`). No
+      hace falta lógica de "reinicio": al cambiar el día, simplemente se
+      lee/escribe un documento distinto, que no existe todavía (se trata
+      como costo acumulado 0.0).
+    - **Incremento atómico** (`firestore.Increment`, vía `fabrica_
+      incremento` inyectable) en vez de leer-sumar-escribir: Cloud Run
+      puede despachar varias instancias/solicitudes concurrentes que
+      registren costo del mismo día a la vez -- un patrón leer-modificar-
+      escribir normal perdería incrementos por condición de carrera
+      (idéntico problema, en espíritu, al que `GoogleService.
+      crear_prereserva` resuelve re-verificando disponibilidad antes de
+      escribir). El SDK de Firestore garantiza que `Increment` se aplica
+      de forma atómica en el servidor, sin necesidad de una transacción
+      explícita aquí.
+    - **Fallo abierto ante errores de Firestore** (red caída, permisos,
+      etc.): tanto `costo_acumulado_hoy()` como `registrar_costo()`
+      capturan cualquier excepción y la registran con `logging.warning`
+      en vez de propagarla. Decisión de diseño explícita (caso borde no
+      cubierto por el documento técnico): `AgenteLLM.procesar_mensaje`
+      llama a `costo_acumulado_hoy()` una vez ANTES de su bloque
+      `try/except` general (para decidir si sigue o corta con el mensaje
+      fijo de tope alcanzado) -- si esa llamada lanzara, rompería la
+      garantía de "nunca lanza una excepción no controlada" del agente.
+      Se prioriza que el bot de WhatsApp siga respondiendo (aunque
+      temporalmente sin protección de tope de gasto) sobre bloquear toda
+      la conversación por una falla transitoria de Firestore -- mismo
+      criterio de "nunca debe romper la conversación" ya usado para
+      `obtener_contenido_cacheable` (F2.6). Si Firestore está caído,
+      `costo_acumulado_hoy()` devuelve `0.0` (conservador: nunca frena de
+      más, pero tampoco dispara falsos "tope alcanzado"); `registrar_
+      costo()` simplemente no persiste ese costo (se pierde ese registro
+      puntual de telemetría, no la disponibilidad del bot).
+
+    `cliente` (un `google.cloud.firestore.Client`, o un doble de prueba con
+    la misma interfaz encadenada `.collection(nombre).document(id)`) y
+    `fabrica_incremento` son inyectables para pruebas sin red ni
+    credenciales reales -- ver `tests/test_llm_service.py`.
+    """
+
+    def __init__(
+        self,
+        cliente: Optional[Any] = None,
+        coleccion: str = COLECCION_FIRESTORE_GASTO_LLM_DEFECTO,
+        reloj_fecha: Callable[[], dt.date] = dt.date.today,
+        fabrica_incremento: Callable[[float], Any] = _incremento_firestore_defecto,
+    ) -> None:
+        if cliente is not None:
+            self._cliente = cliente
+        else:
+            from google.cloud import firestore  # import perezoso
+
+            self._cliente = firestore.Client()
+        self._coleccion = coleccion
+        self._reloj_fecha = reloj_fecha
+        self._fabrica_incremento = fabrica_incremento
+
+    def _documento_de_hoy(self) -> Any:
+        id_documento = self._reloj_fecha().isoformat()
+        return self._cliente.collection(self._coleccion).document(id_documento)
+
+    def costo_acumulado_hoy(self) -> float:
+        try:
+            snapshot = self._documento_de_hoy().get()
+            if not getattr(snapshot, "exists", False):
+                return 0.0
+            datos = snapshot.to_dict() or {}
+            return float(datos.get(_CAMPO_COSTO_ACUMULADO, 0.0))
+        except Exception:  # noqa: BLE001 -- fallo abierto, ver docstring de la clase
+            logger.warning(
+                "ContadorGastoDiarioFirestore: no se pudo leer el gasto "
+                "acumulado de hoy (se asume 0.0, fallo abierto)",
+                exc_info=True,
+            )
+            return 0.0
+
+    def registrar_costo(self, monto_usd: float) -> None:
+        try:
+            self._documento_de_hoy().set(
+                {_CAMPO_COSTO_ACUMULADO: self._fabrica_incremento(monto_usd)},
+                merge=True,
+            )
+        except Exception:  # noqa: BLE001 -- fallo abierto, ver docstring de la clase
+            logger.warning(
+                "ContadorGastoDiarioFirestore: no se pudo registrar el "
+                "costo de esta invocación (monto_usd=%.6f, se pierde este "
+                "registro puntual de telemetría, el bot sigue respondiendo)",
+                monto_usd,
+                exc_info=True,
+            )
 
 
 # Precios aproximados en USD por millón de tokens (entrada, salida). Son
@@ -940,12 +1095,13 @@ class AgenteLLM:
     aplica el tope de gasto diario (§4.2) y ejecuta el ciclo de
     tool-calling (§4.3) delegando en `EjecutorTools`.
 
-    NOTA (F2.7, `security_guard.py`): el texto que devuelve
-    `procesar_mensaje` **todavía no pasa por el filtro de seguridad**
-    (dirección exacta, confirmaciones automáticas) -- esta tarjeta (F2.5)
-    no lo implementa a propósito. Quien invoque a `AgenteLLM` (F2.2, el
-    webhook) debe pasar el resultado por `security_guard.py` antes de
-    enviarlo a WhatsApp. Se deja marcado explícitamente más abajo.
+    F2.11 -- resuelto el `TODO(F2.7)`: si se entrega `filtrar_respuesta`
+    (callable `str -> str`, ej. `GuardiaSeguridad.filtrar_respuesta` de
+    `security_guard.py`), el texto final de `procesar_mensaje`/
+    `procesar_mensaje_detallado` pasa por ese filtro antes de devolverse.
+    Sin `filtrar_respuesta` (valor por defecto, `None`), el comportamiento
+    es idéntico a F2.5-F2.9: nadie filtra el texto, sigue siendo
+    responsabilidad del llamador.
     """
 
     def __init__(
@@ -955,6 +1111,7 @@ class AgenteLLM:
         configuracion: Optional[ConfiguracionAgente] = None,
         contador_gasto: Optional[ContadorGastoDiario] = None,
         obtener_contenido_cacheable: Optional[Callable[[], Optional[str]]] = None,
+        filtrar_respuesta: Optional[Callable[[str], str]] = None,
     ) -> None:
         self._proveedor = proveedor
         self._ejecutor_tools = ejecutor_tools
@@ -965,6 +1122,9 @@ class AgenteLLM:
         # invoca `obtener_politicas_y_faq` de más). Para producción, se
         # arma con `construir_contenido_cacheable_politicas_faq(ejecutor_tools)`.
         self._obtener_contenido_cacheable = obtener_contenido_cacheable
+        # F2.11: opcional y aditivo, resuelve el TODO(F2.7) -- ver
+        # docstring de la clase.
+        self._filtrar_respuesta = filtrar_respuesta
 
     @property
     def proveedor(self) -> ProveedorLLM:
@@ -996,10 +1156,11 @@ class AgenteLLM:
         proveedor o loop de tools sin cierre, devuelve un mensaje fijo y
         (cuando aplica) escala silenciosamente.
 
-        TODO(F2.7): antes de enviar este texto a WhatsApp, debe pasar por
-        `security_guard.py` (filtro de dirección exacta y confirmaciones
-        automáticas). Ese filtro no existe todavía -- responsabilidad del
-        llamador hasta que F2.7 esté lista.
+        F2.11: si el constructor recibió `filtrar_respuesta`, el texto ya
+        viene filtrado (ver `_resultado` en `procesar_mensaje_detallado`)
+        -- resuelve el antiguo `TODO(F2.7)`. Sin `filtrar_respuesta`, sigue
+        siendo responsabilidad de quien invoque a `AgenteLLM` pasar el
+        resultado por `security_guard.py` antes de enviarlo a WhatsApp.
 
         Envoltorio delgado sobre `procesar_mensaje_detallado` (F2.8): se
         mantiene por compatibilidad con F2.5/F2.6 (mismo `str` de siempre,
@@ -1031,8 +1192,33 @@ class AgenteLLM:
             costo_usd: float = 0.0,
             iteraciones: int = 0,
         ) -> ResultadoProcesamientoLLM:
+            # F2.11: último paso antes de devolver, resuelve el TODO(F2.7)
+            # -- se aplica también a los mensajes fijos (tope de gasto,
+            # error de proveedor, loop sin resolución): son inofensivos
+            # para el filtro (no contienen dirección exacta ni frases de
+            # confirmación), así que no hace falta distinguir el caso. Si
+            # el filtro (callable externo, no controlado por este módulo)
+            # lanza una excepción, se falla CERRADO -- a diferencia de
+            # `obtener_contenido_cacheable` (donde fallar abierto es
+            # seguro, es solo una optimización de caché), un filtro de
+            # seguridad que falla no debe dejar pasar el texto sin
+            # examinar; se reemplaza por el mismo mensaje fijo que ya usa
+            # `AgenteLLM` ante errores (`RESPUESTA_ERROR_LLM`), nunca se
+            # envía el texto original sin garantía de haber sido filtrado.
+            texto_filtrado = texto
+            if self._filtrar_respuesta is not None:
+                try:
+                    texto_filtrado = self._filtrar_respuesta(texto)
+                except Exception:  # noqa: BLE001 -- fallo cerrado, ver comentario arriba
+                    logger.warning(
+                        "AgenteLLM: filtrar_respuesta lanzó una excepción, "
+                        "se responde con el mensaje fijo de error (fallo "
+                        "cerrado, nunca se envía texto sin filtrar)",
+                        exc_info=True,
+                    )
+                    texto_filtrado = RESPUESTA_ERROR_LLM
             return ResultadoProcesamientoLLM(
-                texto=texto,
+                texto=texto_filtrado,
                 modelo=modelo,
                 tokens_entrada=tokens_entrada,
                 tokens_salida=tokens_salida,

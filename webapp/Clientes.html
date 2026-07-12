@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= incluir('Estilos'); ?>
+  </head>
+  <body>
+    <!--
+      F5.6 — Vista de clientes / CRM. Ref.: Docs/desarrollo_tecnico.md
+      §6.7 (módulo 4) y §3.2 (hoja Clientes: telefono, nombre,
+      fecha_ultima_estadia, num_estadias, pieza_preferida, etiqueta
+      (frecuente/vip/moroso/no_arrendar), consentimiento_marketing).
+
+      Regla de integridad clave (técnico §6.3/§6.7, nota 1 del mockup de
+      palitos 04): clientes con etiqueta moroso/no_arrendar NUNCA son
+      seleccionables en la lista de reactivación, aunque cumplan el
+      filtro de inactividad de 3-6 meses. La app solo prepara y aprueba
+      la lista; el envío real de campañas sigue las reglas de plantilla
+      "marketing" de Meta y el consentimiento de la Ley 21.719 (técnico
+      §6.5) — nunca se dispara sola desde aquí.
+
+      DATOS DE EJEMPLO ESTÁTICOS (misma nota que las pantallas anteriores).
+    -->
+    <div class="oasis-app">
+      <?!= incluir('Navegacion', {
+        paginaActiva: paginaActiva,
+        urlBase: urlBase,
+        correoActivo: correoActivo
+      }); ?>
+
+      <main class="oasis-main">
+        <div class="oasis-topbar">
+          <span class="oasis-topbar__titulo">Clientes</span>
+          <span class="oasis-topbar__subtitulo">Base y reactivación</span>
+        </div>
+        <div class="oasis-main__contenido">
+
+        <div id="alerta-clientes"></div>
+
+        <div id="vista-lista-clientes">
+          <div class="oasis-card" style="padding:0;">
+            <div style="padding: var(--espacio-3) var(--espacio-4); border-bottom: 1px solid var(--color-borde); font-weight: var(--peso-semi);">
+              Base de clientes (<span id="contador-clientes">0</span>)
+            </div>
+            <table class="oasis-tabla">
+              <thead>
+                <tr><th>Nombre</th><th>Estadías</th><th>Última estadía</th><th>Pieza pref.</th><th>Etiqueta</th><th>Mkt</th></tr>
+              </thead>
+              <tbody id="cuerpo-clientes"></tbody>
+            </table>
+          </div>
+
+          <div class="oasis-card oasis-mt-4">
+            <h3>Candidatos a reactivación</h3>
+            <p class="oasis-texto-tenue" style="margin-top:-8px;">Inactivos 3–6 meses · consentimiento_marketing = sí. Excluye moroso/no_arrendar aunque cumplan el filtro.</p>
+            <div id="lista-reactivacion"></div>
+            <button class="oasis-boton oasis-boton--primario oasis-mt-3" type="button" onclick="enviarAprobacion()">Enviar lista a aprobación de los dueños</button>
+          </div>
+        </div>
+
+        <div id="vista-detalle-cliente" style="display:none;">
+          <div class="oasis-flex oasis-flex-gap-2 oasis-mb-3">
+            <button class="oasis-boton oasis-boton--secundario" type="button" onclick="cerrarDetalleCliente()">&larr; Volver</button>
+            <h3 id="cliente-titulo" style="margin:0;"></h3>
+          </div>
+
+          <div class="oasis-grid oasis-grid--4">
+            <div class="oasis-card">
+              <div class="oasis-kpi__etiqueta">Pieza preferida</div>
+              <div class="oasis-kpi__valor" id="cliente-pieza-pref"></div>
+            </div>
+            <div class="oasis-card">
+              <div class="oasis-kpi__etiqueta">Total gastado</div>
+              <div class="oasis-kpi__valor" id="cliente-total-gastado"></div>
+            </div>
+            <div class="oasis-card">
+              <div class="oasis-kpi__etiqueta">Estadías</div>
+              <div class="oasis-kpi__valor" id="cliente-num-estadias"></div>
+            </div>
+            <div class="oasis-card oasis-card--acento">
+              <div class="oasis-kpi__etiqueta">consentimiento_marketing</div>
+              <div class="oasis-kpi__valor" id="cliente-mkt"></div>
+            </div>
+          </div>
+
+          <div class="oasis-grid" style="grid-template-columns: 1.4fr 1fr;">
+            <div class="oasis-card" style="padding:0;">
+              <div style="padding: var(--espacio-3) var(--espacio-4); border-bottom: 1px solid var(--color-borde); font-weight: var(--peso-semi);">Historial de estadías</div>
+              <table class="oasis-tabla">
+                <thead><tr><th>Fechas</th><th>Pieza</th><th>Monto</th><th>Canal</th></tr></thead>
+                <tbody id="cliente-estadias"></tbody>
+              </table>
+            </div>
+            <div class="oasis-card">
+              <h4>Notas</h4>
+              <div id="cliente-notas"></div>
+            </div>
+          </div>
+        </div>
+        </div>
+      </main>
+    </div>
+
+    <script>
+      // ---------------------------------------------------------------
+      // Datos de EJEMPLO estáticos. Columnas == hoja Clientes real
+      // (técnico §3.2): telefono, nombre, fecha_ultima_estadia,
+      // num_estadias, pieza_preferida, etiqueta, consentimiento_marketing,
+      // total_gastado.
+      // ---------------------------------------------------------------
+      var CLIENTES_EJEMPLO = [
+        {
+          id: 'mrojas', nombre: 'M. Rojas', num_estadias: 4, fecha_ultima_estadia: '10-jun-2026',
+          pieza_preferida: 'P1', etiqueta: 'frecuente', consentimiento_marketing: true,
+          total_gastado: '$980.000',
+          estadias: [
+            { fechas: '14–17 jul 2026', pieza: 'P1', monto: '$75.000', canal: 'whatsapp' },
+            { fechas: '10–13 jun 2026', pieza: 'P1', monto: '$75.000', canal: 'directo' },
+            { fechas: '02–05 abr 2026', pieza: 'P1', monto: '$75.000', canal: 'whatsapp' },
+            { fechas: '20–23 ene 2026', pieza: 'P2', monto: '$90.000', canal: 'booking' }
+          ],
+          notas: [{ fecha: '10-jun-2026', texto: 'Cliente frecuente, muy ordenado. Pidió cuna para su próxima visita.' }],
+          inactivaMeses: 1
+        },
+        {
+          id: 'csoto', nombre: 'C. Soto', num_estadias: 1, fecha_ultima_estadia: '02-ene-2026',
+          pieza_preferida: 'P2', etiqueta: null, consentimiento_marketing: true,
+          total_gastado: '$85.000',
+          estadias: [{ fechas: '30–31 dic 2025', pieza: 'P2', monto: '$85.000', canal: 'directo' }],
+          notas: [{ fecha: '02-ene-2026', texto: 'Sin estadías desde hace 6 meses — candidata a campaña de reactivación.' }],
+          inactivaMeses: 6
+        },
+        {
+          id: 'ribarra', nombre: 'R. Ibarra', num_estadias: 2, fecha_ultima_estadia: '18-may-2026',
+          pieza_preferida: 'P1', etiqueta: 'moroso', consentimiento_marketing: false,
+          total_gastado: '$150.000',
+          estadias: [
+            { fechas: '15–18 may 2026', pieza: 'P1', monto: '$75.000', canal: 'whatsapp' },
+            { fechas: '03–05 feb 2026', pieza: 'P1', monto: '$75.000', canal: 'whatsapp' }
+          ],
+          notas: [{ fecha: '18-may-2026', texto: 'Pago de la última estadía atrasado 20 días. No arrendar sin depósito por adelantado.' }],
+          inactivaMeses: 2
+        }
+      ];
+
+      function badgeEtiqueta(etiqueta) {
+        if (!etiqueta) return '<span class="oasis-badge oasis-badge--neutro">—</span>';
+        var mapa = { frecuente: 'exito', vip: 'exito', moroso: 'error', no_arrendar: 'error' };
+        return '<span class="oasis-badge oasis-badge--' + (mapa[etiqueta] || 'neutro') + '">' + etiqueta + '</span>';
+      }
+
+      function pintarTablaClientes() {
+        document.getElementById('contador-clientes').textContent = CLIENTES_EJEMPLO.length;
+        var cuerpo = document.getElementById('cuerpo-clientes');
+        cuerpo.innerHTML = '';
+        CLIENTES_EJEMPLO.forEach(function (c) {
+          var fila = document.createElement('tr');
+          fila.style.cursor = 'pointer';
+          fila.onclick = function () { abrirDetalleCliente(c.id); };
+          fila.innerHTML =
+            '<td>' + c.nombre + '</td>' +
+            '<td>' + c.num_estadias + '</td>' +
+            '<td>' + c.fecha_ultima_estadia + '</td>' +
+            '<td>' + c.pieza_preferida + '</td>' +
+            '<td>' + badgeEtiqueta(c.etiqueta) + '</td>' +
+            '<td>' + (c.consentimiento_marketing ? 'sí' : 'no') + '</td>';
+          cuerpo.appendChild(fila);
+        });
+      }
+
+      function pintarReactivacion() {
+        var EXCLUIDAS = ['moroso', 'no_arrendar'];
+        var candidatas = CLIENTES_EJEMPLO.filter(function (c) {
+          return c.inactivaMeses >= 3 && c.inactivaMeses <= 6 &&
+            c.consentimiento_marketing &&
+            EXCLUIDAS.indexOf(c.etiqueta) === -1;
+        });
+        var cont = document.getElementById('lista-reactivacion');
+        if (candidatas.length === 0) {
+          cont.innerHTML = '<p class="oasis-texto-tenue">No hay candidatos que cumplan el filtro (inactivo 3-6 meses, consentimiento_marketing = sí, sin etiqueta moroso/no_arrendar).</p>';
+          return;
+        }
+        cont.innerHTML = candidatas.map(function (c) {
+          return '<label class="oasis-flex oasis-flex-gap-2" style="background: var(--color-fondo-secundario); border-radius: var(--radio-md); padding: var(--espacio-2) var(--espacio-3); margin-bottom: var(--espacio-2);">' +
+            '<input type="checkbox" checked> ' + c.nombre + ' — sin estadía hace ' + c.inactivaMeses + ' meses' +
+            '</label>';
+        }).join('');
+      }
+
+      function abrirDetalleCliente(id) {
+        var c = CLIENTES_EJEMPLO.filter(function (x) { return x.id === id; })[0];
+        if (!c) return;
+        document.getElementById('vista-lista-clientes').style.display = 'none';
+        document.getElementById('vista-detalle-cliente').style.display = 'block';
+        document.getElementById('cliente-titulo').textContent = c.nombre;
+        document.getElementById('cliente-pieza-pref').textContent = c.pieza_preferida;
+        document.getElementById('cliente-total-gastado').textContent = c.total_gastado;
+        document.getElementById('cliente-num-estadias').textContent = c.num_estadias;
+        document.getElementById('cliente-mkt').textContent = c.consentimiento_marketing ? 'Sí' : 'No';
+
+        var estadias = document.getElementById('cliente-estadias');
+        estadias.innerHTML = '';
+        c.estadias.forEach(function (e) {
+          var fila = document.createElement('tr');
+          fila.innerHTML = '<td>' + e.fechas + '</td><td>' + e.pieza + '</td><td>' + e.monto + '</td><td>' + e.canal + '</td>';
+          estadias.appendChild(fila);
+        });
+
+        var notas = document.getElementById('cliente-notas');
+        notas.innerHTML = c.notas.length ? '' : '<p class="oasis-texto-tenue">Sin notas registradas.</p>';
+        c.notas.forEach(function (n) {
+          var fila = document.createElement('div');
+          fila.style.borderBottom = '1px solid var(--color-borde)';
+          fila.style.padding = 'var(--espacio-2) 0';
+          fila.innerHTML = '<div class="oasis-texto-tenue" style="font-size:var(--texto-xs);">' + n.fecha + '</div><div>' + n.texto + '</div>';
+          notas.appendChild(fila);
+        });
+      }
+
+      function cerrarDetalleCliente() {
+        document.getElementById('vista-lista-clientes').style.display = 'block';
+        document.getElementById('vista-detalle-cliente').style.display = 'none';
+      }
+
+      function enviarAprobacion() {
+        document.getElementById('alerta-clientes').innerHTML =
+          '<div class="oasis-alerta oasis-alerta--info">La lista quedaría pendiente de aprobación de los dueños; el envío real de la campaña sigue las reglas de plantilla "marketing" de Meta y el consentimiento de la Ley 21.719 (técnico §6.5) — no se dispara automáticamente. Pendiente de integración real (F5.6).</div>';
+      }
+
+      pintarTablaClientes();
+      pintarReactivacion();
+    </script>
+  </body>
+</html>

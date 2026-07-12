@@ -1,34 +1,46 @@
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lucide@latest"></script>
 <style>
   /* =====================================================================
-     SISTEMA DE ESTILO "CLAUDE DESIGN" — Oasis Bot (Web App de gestión)
+     SISTEMA DE ESTILO "EL OASIS" — Web App de gestión
      Historia F5.1 — Docs/desarrollo_tecnico.md §6.7
 
-     Paleta y tipografía inspiradas en el lenguaje visual cálido/neutro
-     de Claude (tonos crema/hueso + acento terracota), adaptadas al
-     negocio de arriendo de piezas. Este archivo es la ÚNICA fuente de
-     verdad de tokens de diseño de la Web App: toda pantalla nueva
-     (F5.3-F5.7) debe incluir este parcial vía include('Estilos') en vez
-     de declarar colores/tamaños propios.
+     Paleta y tipografía tomadas 1:1 del proyecto de diseño Claude Design
+     "Plataforma de arriendo de propiedades" (El Oasis - Vistas.dc.html):
+     verde de marca + dorado de aviso + café de acento secundario sobre
+     fondo crema, tipografía Outfit + JetBrains Mono. Este archivo es la
+     ÚNICA fuente de verdad de tokens de diseño de la Web App: toda
+     pantalla debe incluir este parcial vía include('Estilos') en vez de
+     declarar colores/tamaños propios.
      ===================================================================== */
 
   :root {
     /* ---- Color: superficies y fondo ---- */
-    --color-fondo: #FAF9F5;             /* fondo general de la app, tono hueso/crema */
-    --color-fondo-secundario: #F0EEE6;  /* barras laterales, encabezados de tabla */
-    --color-superficie: #FFFFFF;        /* tarjetas, modales, formularios */
-    --color-borde: #E6E4DD;
-    --color-borde-fuerte: #D8D5CB;
+    --color-fondo: #F3F1EC;             /* fondo general de la app (detrás del contenido) */
+    --color-fondo-secundario: #ECE9E2;  /* tarjetas/filas destacadas (p. ej. KPI "Neto") */
+    --color-superficie: #FFFFFF;        /* sidebar, topbar, tarjetas, modales, formularios */
+    --color-borde: #EDEAE4;             /* separadores internos (filas de tabla, listas) */
+    --color-borde-fuerte: #DAD5CC;      /* borde de tarjetas/inputs/topbar */
 
     /* ---- Color: texto ---- */
-    --color-texto-principal: #262624;   /* casi negro cálido, no negro puro */
-    --color-texto-secundario: #6A6862;
-    --color-texto-tenue: #96938C;
+    --color-texto-principal: #2E2A26;
+    --color-texto-secundario: #7D7568;
+    --color-texto-tenue: #948C7D;
     --color-texto-sobre-acento: #FFFFFF;
 
-    /* ---- Color: acento de marca (terracota/coral, tono "Claude") ---- */
-    --color-acento: #D97757;
-    --color-acento-hover: #C1613F;
-    --color-acento-suave: #F3E3DA;      /* fondo suave para resaltados/etiquetas */
+    /* ---- Color: acento de marca (verde "El Oasis") ---- */
+    --color-acento: #2E8B45;
+    --color-acento-hover: #256F38;
+    --color-acento-suave: #E1E6DA;      /* fondo suave para resaltados/etiquetas de éxito */
+
+    /* ---- Color: acento secundario de marca (café, botones "documento") ---- */
+    --color-marca-cafe: #6B4230;
+    --color-marca-cafe-hover: #5C3826;
+
+    /* ---- Color: aviso dorado (notificaciones, contador de pendientes) ---- */
+    --color-dorado: #C99A46;
+    --color-dorado-texto: #4A2A1E;
 
     /* ---- Color: estados semánticos del negocio ----
        Coinciden con los valores reales de `estado` en Sheets
@@ -36,22 +48,22 @@
         Piezas: activa/mantención/inactiva; Leads: nuevo/cotizo/
         en_espera/prereservo/perdido) para que el color siempre
         signifique lo mismo en toda la app. */
-    --color-exito: #4F7942;         /* confirmada / activa / pagado */
-    --color-exito-suave: #E7EFE2;
-    --color-advertencia: #B9862F;   /* prereserva / en_espera / mora próxima */
-    --color-advertencia-suave: #F5EAD6;
-    --color-error: #C1440E;         /* cancelada / mora / perdido */
-    --color-error-suave: #F6E1D6;
-    --color-info: #3E6B99;          /* nuevo / cotizo / informativo */
-    --color-info-suave: #DEE9F2;
-    --color-neutro: #6A6862;        /* finalizada / inactiva / sin acción */
-    --color-neutro-suave: #EDECE7;
+    --color-exito: #4B5C41;         /* confirmada / activa / pagado */
+    --color-exito-suave: #E1E6DA;
+    --color-advertencia: #A67A3C;   /* prereserva / en_espera / mora próxima */
+    --color-advertencia-suave: #E8DCC0;
+    --color-error: #A6503A;         /* cancelada / mora / perdido / moroso */
+    --color-error-suave: #EAD8D0;
+    --color-info: #4A7A93;          /* nuevo / cotizo / informativo */
+    --color-info-suave: #DCE7EA;
+    --color-neutro: #7D7568;        /* finalizada / inactiva / sin acción */
+    --color-neutro-suave: #EDEAE4;
 
     /* ---- Tipografía ----
-       Pila de sistema como base (costo $0, sin depender de red);
-       Inter como mejora progresiva si el navegador la carga. */
-    --fuente-base: "Inter", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    --fuente-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+       Google Fonts (Outfit + JetBrains Mono, ya cargadas arriba) con
+       pila de sistema como respaldo si la red falla. */
+    --fuente-base: "Outfit", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --fuente-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
 
     --texto-xs: 12px;
     --texto-sm: 13px;
@@ -80,19 +92,24 @@
     --espacio-10: 64px;
 
     /* ---- Radios de borde ---- */
-    --radio-sm: 6px;
-    --radio-md: 10px;
-    --radio-lg: 16px;
-    --radio-full: 999px;
+    --radio-sm: 7px;
+    --radio-md: 8px;
+    --radio-lg: 12px;
+    --radio-full: 9999px;
 
-    /* ---- Sombras (tono cálido, no gris frío) ---- */
-    --sombra-sm: 0 1px 2px rgba(38, 38, 36, 0.06);
-    --sombra-md: 0 4px 12px rgba(38, 38, 36, 0.08);
-    --sombra-lg: 0 12px 32px rgba(38, 38, 36, 0.12);
+    /* ---- Sombras (tono café cálido, no gris frío) ---- */
+    --sombra-sm: 0 1px 2px rgba(54, 42, 32, 0.06);
+    --sombra-md: 0 4px 12px rgba(54, 42, 32, 0.10);
+    --sombra-lg: 0 12px 40px rgba(54, 42, 32, 0.18);
 
     /* ---- Transiciones ---- */
     --transicion-rapida: 120ms ease;
     --transicion-base: 200ms ease;
+
+    /* ---- Layout ---- */
+    --ancho-nav: 240px;
+    --alto-topbar: 60px;
+    --alto-tabbar: 62px;
   }
 
   /* ---------------------------------------------------------------------
@@ -138,6 +155,8 @@
     font-size: var(--texto-sm);
   }
 
+  svg.oasis-icono, .oasis-icono svg { width: 16px; height: 16px; flex-shrink: 0; stroke-width: 2; }
+
   /* ---------------------------------------------------------------------
      Layout de referencia
      --------------------------------------------------------------------- */
@@ -147,41 +166,184 @@
   }
 
   .oasis-nav {
-    width: 240px;
+    width: var(--ancho-nav);
     flex-shrink: 0;
-    background: var(--color-fondo-secundario);
+    background: var(--color-superficie);
     border-right: 1px solid var(--color-borde);
-    padding: var(--espacio-5) var(--espacio-4);
+    display: flex;
+    flex-direction: column;
   }
 
   .oasis-nav__marca {
-    font-weight: var(--peso-semi);
-    font-size: var(--texto-lg);
-    margin-bottom: var(--espacio-5);
+    padding: var(--espacio-5) var(--espacio-4) var(--espacio-4);
+    border-bottom: 1px solid var(--color-borde);
+    display: flex;
+    align-items: center;
+    gap: var(--espacio-3);
   }
+  .oasis-nav__marca-icono {
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    border-radius: var(--radio-md);
+    background: var(--color-acento);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .oasis-nav__marca-icono svg { width: 19px; height: 19px; }
+  .oasis-nav__marca-nombre { font-weight: var(--peso-negrita); font-size: var(--texto-lg); line-height: 1.2; }
+  .oasis-nav__marca-sub { font-size: 10px; color: var(--color-texto-tenue); }
+
+  .oasis-nav__lista { padding: var(--espacio-4) var(--espacio-3); display: flex; flex-direction: column; gap: 2px; }
 
   .oasis-nav__item {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: var(--espacio-3);
     padding: var(--espacio-2) var(--espacio-3);
     border-radius: var(--radio-sm);
     color: var(--color-texto-secundario);
     font-weight: var(--peso-medio);
-    margin-bottom: var(--espacio-1);
+    font-size: var(--texto-sm);
   }
   .oasis-nav__item:hover {
-    background: var(--color-superficie);
+    background: var(--color-fondo-secundario);
     color: var(--color-texto-principal);
     text-decoration: none;
   }
-  .oasis-nav__item--activo {
+  .oasis-nav__item--activo, .oasis-nav__item--activo:hover {
+    background: var(--color-acento);
+    color: var(--color-texto-sobre-acento);
+  }
+
+  /* Contador (pill) dentro de un item de navegación, p. ej. "Reservas
+     pendientes" — historia F5.3+ (nav compartida entre pantallas). */
+  .oasis-nav__contador {
+    margin-left: auto;
+    background: var(--color-dorado);
+    color: var(--color-dorado-texto);
+    font-size: 10px;
+    font-weight: var(--peso-negrita);
+    padding: 1px var(--espacio-2);
+    border-radius: var(--radio-full);
+  }
+
+  /* ---------------------------------------------------------------------
+     Grupo expandible del sidebar (corrección de diseño, 11-Jul-2026,
+     técnico §6.7 — "Configuraciones"/"Alojamientos" como desplegables de
+     NAVEGACIÓN, no de contenido). `<details>/<summary>` nativos, mismo
+     criterio "sin JS de toggle" que `.oasis-acordeon`.
+     --------------------------------------------------------------------- */
+  .oasis-nav__grupo { display: block; }
+  .oasis-nav__grupo-cabecera {
+    cursor: pointer;
+    list-style: none;
+  }
+  .oasis-nav__grupo-cabecera::-webkit-details-marker { display: none; }
+  .oasis-nav__grupo-cabecera::marker { content: ''; }
+  .oasis-nav__grupo-icono {
+    margin-left: auto;
+    width: 15px;
+    height: 15px;
+    transition: transform 0.15s ease;
+  }
+  .oasis-nav__grupo[open] .oasis-nav__grupo-icono { transform: rotate(180deg); }
+  /* Cuando el grupo tiene contador (Alojamientos), el chevron va después
+     del contador, no "margin-left: auto" contra el título. */
+  .oasis-nav__grupo-cabecera .oasis-nav__contador + .oasis-nav__grupo-icono { margin-left: var(--espacio-2); }
+
+  .oasis-nav__sublista {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 2px 0 4px var(--espacio-5);
+  }
+  .oasis-nav__subitem {
+    display: block;
+    padding: 6px var(--espacio-3);
+    border-radius: var(--radio-sm);
+    color: var(--color-texto-secundario);
+    font-weight: var(--peso-medio);
+    font-size: var(--texto-sm);
+  }
+  .oasis-nav__subitem:hover {
+    background: var(--color-fondo-secundario);
+    color: var(--color-texto-principal);
+    text-decoration: none;
+  }
+  .oasis-nav__subitem--activo, .oasis-nav__subitem--activo:hover {
     background: var(--color-acento-suave);
-    color: var(--color-acento-hover);
+    color: var(--color-acento);
+  }
+
+  /* Pie de la navegación: identifica a la cuenta autenticada (dato real
+     de Session.getActiveUser(), no un ejemplo) — F5.3+. */
+  .oasis-nav__pie {
+    margin-top: auto;
+    padding: var(--espacio-4) var(--espacio-4);
+    border-top: 1px solid var(--color-borde);
+    display: flex;
+    align-items: center;
+    gap: var(--espacio-2);
+  }
+  .oasis-nav__avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radio-full);
+    background: linear-gradient(135deg, var(--color-marca-cafe), var(--color-acento));
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--texto-xs);
+    font-weight: var(--peso-semi);
+    flex-shrink: 0;
+  }
+  .oasis-nav__usuario-correo {
+    font-size: var(--texto-xs);
+    font-weight: var(--peso-medio);
+    color: var(--color-texto-principal);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 150px;
+  }
+  .oasis-nav__usuario-rol {
+    font-size: 10px;
+    color: var(--color-texto-tenue);
   }
 
   .oasis-main {
     flex: 1;
-    padding: var(--espacio-6) var(--espacio-8);
-    max-width: 1080px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Topbar de cada pantalla: título + subtítulo en línea, separado del
+     contenido con borde inferior — mismo patrón en todas las pantallas
+     de negocio (Dashboard/Reservas/Piezas/Alojamientos/Clientes). */
+  .oasis-topbar {
+    height: var(--alto-topbar);
+    flex-shrink: 0;
+    background: var(--color-superficie);
+    border-bottom: 1px solid var(--color-borde-fuerte);
+    display: flex;
+    align-items: center;
+    gap: var(--espacio-3);
+    padding: 0 var(--espacio-6);
+  }
+  .oasis-topbar__titulo { font-size: var(--texto-lg); font-weight: var(--peso-semi); color: var(--color-texto-principal); }
+  .oasis-topbar__subtitulo { font-size: var(--texto-xs); font-weight: var(--peso-normal); color: var(--color-texto-secundario); margin-left: var(--espacio-2); }
+  .oasis-topbar__extra { margin-left: auto; }
+
+  .oasis-main__contenido {
+    flex: 1;
+    padding: var(--espacio-5) var(--espacio-6) var(--espacio-6);
+    max-width: 1200px;
+    width: 100%;
   }
 
   /* ---------------------------------------------------------------------
@@ -189,13 +351,58 @@
      --------------------------------------------------------------------- */
   .oasis-card {
     background: var(--color-superficie);
-    border: 1px solid var(--color-borde);
+    border: 1px solid var(--color-borde-fuerte);
     border-radius: var(--radio-lg);
     padding: var(--espacio-5);
     box-shadow: var(--sombra-sm);
   }
 
   .oasis-card + .oasis-card { margin-top: var(--espacio-4); }
+
+  /* ---------------------------------------------------------------------
+     Acordeón (F5.15, técnico §6.7 — "Configuraciones"): componente nuevo,
+     no existía patrón previo de desplegable en el sistema de diseño.
+     Se implementa con <details>/<summary> nativos (sin JS de toggle,
+     mismo criterio "sin dependencias" que el layout responsive de
+     Navegacion.html) para que abrir/cerrar funcione incluso si falla la
+     carga de google.script.run.
+     --------------------------------------------------------------------- */
+  .oasis-acordeon {
+    background: var(--color-superficie);
+    border: 1px solid var(--color-borde-fuerte);
+    border-radius: var(--radio-lg);
+    box-shadow: var(--sombra-sm);
+    overflow: hidden;
+  }
+
+  .oasis-acordeon + .oasis-acordeon { margin-top: var(--espacio-4); }
+
+  .oasis-acordeon__cabecera {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--espacio-3);
+    padding: var(--espacio-4) var(--espacio-5);
+    cursor: pointer;
+    list-style: none;
+    font-weight: var(--peso-semi);
+    font-size: var(--texto-base);
+    color: var(--color-texto-principal);
+  }
+
+  .oasis-acordeon__cabecera::-webkit-details-marker { display: none; }
+  .oasis-acordeon__cabecera::marker { content: ''; }
+
+  .oasis-acordeon__titulo { display: flex; align-items: center; gap: var(--espacio-2); }
+  .oasis-acordeon__titulo svg { width: 18px; height: 18px; color: var(--color-acento); }
+
+  .oasis-acordeon__icono { transition: transform 0.15s ease; color: var(--color-texto-secundario); }
+  .oasis-acordeon[open] .oasis-acordeon__icono { transform: rotate(180deg); }
+
+  .oasis-acordeon__cuerpo {
+    padding: var(--espacio-5);
+    border-top: 1px solid var(--color-borde);
+  }
 
   /* ---------------------------------------------------------------------
      Botones
@@ -221,6 +428,12 @@
     color: var(--color-texto-sobre-acento);
   }
   .oasis-boton--primario:hover:not(:disabled) { background: var(--color-acento-hover); }
+
+  .oasis-boton--marca {
+    background: var(--color-marca-cafe);
+    color: var(--color-texto-sobre-acento);
+  }
+  .oasis-boton--marca:hover:not(:disabled) { background: var(--color-marca-cafe-hover); }
 
   .oasis-boton--secundario {
     background: var(--color-superficie);
@@ -251,7 +464,7 @@
 
   .oasis-etiqueta {
     display: block;
-    font-size: var(--texto-sm);
+    font-size: var(--texto-xs);
     font-weight: var(--peso-medio);
     color: var(--color-texto-secundario);
     margin-bottom: var(--espacio-1);
@@ -260,11 +473,11 @@
   .oasis-input, .oasis-select, .oasis-textarea {
     width: 100%;
     font-family: inherit;
-    font-size: var(--texto-base);
+    font-size: var(--texto-sm);
     color: var(--color-texto-principal);
-    background: var(--color-superficie);
+    background: var(--color-fondo);
     border: 1px solid var(--color-borde-fuerte);
-    border-radius: var(--radio-md);
+    border-radius: var(--radio-sm);
     padding: var(--espacio-2) var(--espacio-3);
     transition: border-color var(--transicion-rapida), box-shadow var(--transicion-rapida);
   }
@@ -274,7 +487,7 @@
     box-shadow: 0 0 0 3px var(--color-acento-suave);
   }
   .oasis-input[readonly], .oasis-input:disabled {
-    background: var(--color-fondo-secundario);
+    background: var(--color-borde);
     color: var(--color-texto-tenue);
   }
 
@@ -296,8 +509,8 @@
   .oasis-badge {
     display: inline-flex;
     align-items: center;
-    font-size: var(--texto-xs);
-    font-weight: var(--peso-semi);
+    font-size: 10px;
+    font-weight: var(--peso-negrita);
     padding: 2px var(--espacio-2);
     border-radius: var(--radio-full);
     text-transform: none;
@@ -319,9 +532,12 @@
   }
   .oasis-tabla th {
     text-align: left;
+    font-size: 10.5px;
     font-weight: var(--peso-semi);
     color: var(--color-texto-secundario);
-    background: var(--color-fondo-secundario);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    background: var(--color-superficie);
     padding: var(--espacio-2) var(--espacio-3);
     border-bottom: 1px solid var(--color-borde);
   }
@@ -331,7 +547,7 @@
     color: var(--color-texto-principal);
   }
   .oasis-tabla tr:last-child td { border-bottom: none; }
-  .oasis-tabla tr:hover td { background: var(--color-fondo-secundario); }
+  .oasis-tabla tr:hover td { background: var(--color-fondo); }
 
   /* ---------------------------------------------------------------------
      Alertas / banners
@@ -351,6 +567,270 @@
   .oasis-alerta--error { background: var(--color-error-suave); color: var(--color-error); }
 
   /* ---------------------------------------------------------------------
+     Grillas de layout (paneles/columnas) — F5.3+
+     --------------------------------------------------------------------- */
+  .oasis-grid { display: grid; gap: var(--espacio-4); }
+  /* Corrección puntual (KPI "Ocupación" se veía más grande que las
+     demás en el Dashboard): `.oasis-card + .oasis-card` (pensada para
+     tarjetas apiladas en columna, ver más abajo) agregaba margin-top
+     solo a partir de la 2ª tarjeta de la fila -- dentro de un grid, con
+     `align-items: stretch` por defecto, eso hacía que la 1ª tarjeta
+     (sin margen) se estirara más alto que las demás para llenar la
+     misma fila. El espaciado entre tarjetas de un grid ya lo da `gap`
+     de esta clase, así que el margen queda anulado aquí. */
+  .oasis-grid > .oasis-card + .oasis-card { margin-top: 0; }
+  .oasis-grid--2 { grid-template-columns: 1fr 1fr; }
+  .oasis-grid--3 { grid-template-columns: repeat(3, 1fr); }
+  .oasis-grid--4 { grid-template-columns: repeat(4, 1fr); }
+  .oasis-grid--lista-ficha { grid-template-columns: 0.8fr 2fr; }
+  /* F5.13 — fila "Ingresos netos por pieza/canal" (1.5fr) + "Próximos
+     vencimientos" (1fr) del Dashboard: antes vivía como
+     `style="grid-template-columns: 1.5fr 1fr;"` inline, fuera de las
+     clases `.oasis-grid--*` que sí tenían el breakpoint de abajo — por
+     eso nunca se apilaba en mobile. Al ser una proporción propia de
+     esta fila (no reutilizada en otra pantalla) se le da su propia
+     clase con breakpoint, en vez de generalizar `.oasis-grid--2`. El
+     orden de apilado (Ingresos netos primero) sale gratis del orden de
+     los `<div>` en el HTML: una sola columna apila en el mismo orden
+     documental. */
+  .oasis-grid--ingresos-vencimientos { grid-template-columns: 1.5fr 1fr; }
+  @media (max-width: 900px) {
+    .oasis-grid--2, .oasis-grid--3, .oasis-grid--4, .oasis-grid--lista-ficha, .oasis-grid--ingresos-vencimientos { grid-template-columns: 1fr; }
+  }
+
+  /* ---------------------------------------------------------------------
+     Lista de selección (p. ej. lista de piezas o contratos a la
+     izquierda de una ficha de detalle) — F5.3+
+     --------------------------------------------------------------------- */
+  .oasis-lista-seleccion { background: var(--color-superficie); border: 1px solid var(--color-borde-fuerte); border-radius: var(--radio-lg); overflow: hidden; box-shadow: var(--sombra-sm); }
+  .oasis-lista-seleccion__titulo { padding: var(--espacio-3) var(--espacio-4); border-bottom: 1px solid var(--color-borde); font-weight: var(--peso-semi); font-size: var(--texto-xs); }
+  .oasis-lista-seleccion__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    text-align: left;
+    padding: var(--espacio-3) var(--espacio-4);
+    border: none;
+    border-top: 1px solid var(--color-borde);
+    border-left: 3px solid transparent;
+    background: transparent;
+    font-family: inherit;
+    font-size: var(--texto-sm);
+    color: var(--color-texto-principal);
+    cursor: pointer;
+  }
+  .oasis-lista-seleccion__item:first-of-type { border-top: none; }
+  .oasis-lista-seleccion__item:hover { background: var(--color-fondo); }
+  .oasis-lista-seleccion__item--activo { background: var(--color-fondo-secundario); border-left-color: var(--color-acento); font-weight: var(--peso-semi); }
+  .oasis-lista-seleccion__pie { padding: var(--espacio-3) var(--espacio-4); border-top: 1px solid var(--color-borde); }
+
+  /* Tarjeta destacada con borde de acento (avisos accionables, p. ej.
+     "3 reservas por confirmar" en el Dashboard) — F5.7. */
+  .oasis-card--destacada { border-left: 4px solid var(--color-acento); display: flex; align-items: center; gap: var(--espacio-4); }
+
+  /* Indicador tipo KPI (Dashboard) — etiqueta pequeña + valor grande. */
+  .oasis-kpi__etiqueta { font-size: var(--texto-xs); font-weight: var(--peso-medio); color: var(--color-texto-secundario); text-transform: uppercase; letter-spacing: 0.05em; }
+  .oasis-kpi__valor { font-size: var(--texto-2xl); font-weight: var(--peso-negrita); color: var(--color-texto-principal); margin-top: var(--espacio-1); font-family: var(--fuente-mono); }
+  /* Corrección puntual (KPI "Neto" se seguía viendo "transparente"
+     tras el fix anterior de contraste de texto): el problema real no
+     era el texto, era el fondo -- --color-fondo-secundario (#ECE9E2)
+     mide apenas 1.2:1 de diferencia contra el blanco de una tarjeta
+     normal (--color-superficie, #FFFFFF), prácticamente imperceptible.
+     Se reemplaza por --color-acento-suave (mismo tono verde suave ya
+     usado para resaltados/etiquetas de éxito) + un borde izquierdo de
+     acento (mismo patrón ya usado en .oasis-card--destacada), para que
+     la tarjeta se lea como "destacada" sin depender solo de un tono de
+     fondo casi idéntico al resto. */
+  .oasis-card--acento { background: var(--color-acento-suave); border-left: 4px solid var(--color-acento); }
+  /* F5.13 — fix de contraste: la combinación anterior (etiqueta en
+     --color-acento sobre --color-fondo-secundario) medía 3.54:1, por
+     debajo del mínimo WCAG AA de texto normal (4.5:1). Se reutilizan
+     dos tokens semánticos ya existentes en vez de inventar un color
+     nuevo: --color-exito (5.96:1 sobre el nuevo fondo también cumple,
+     5.69:1; léase "cifra positiva/neto a favor", mismo tono que los
+     badges de estado "confirmada/activa/pagado") y
+     --color-texto-principal (11.21:1) para el valor. */
+  .oasis-card--acento .oasis-kpi__etiqueta { color: var(--color-exito); }
+  .oasis-card--acento .oasis-kpi__valor { color: var(--color-texto-principal); }
+
+  /* F5.13 — tamaño uniforme de tarjeta KPI (fila superior del
+     Dashboard): antes del fix, "Ocupación" (valor corto, "78%") podía
+     leerse más chica/menos prominente que "Ingresos netos"/"Gastos"/
+     "Neto" (valores largos en formato moneda) porque el alto de la
+     tarjeta dependía implícitamente del stretch por defecto de CSS
+     Grid. Esta clase fija explícitamente layout en columna + min-height
+     + centrado vertical, para que las 4 KPI de una misma fila luzcan
+     siempre el mismo tamaño/padding/tipografía sin depender de cuánto
+     texto tenga cada valor. */
+  .oasis-card--kpi { display: flex; flex-direction: column; justify-content: center; min-height: 88px; }
+
+  /* Botón pequeño de icono (acciones de fila en tablas: confirmar/
+     rechazar) — F5.4+. */
+  .oasis-boton--icono { width: 30px; height: 30px; padding: 0; font-size: var(--texto-base); line-height: 1; }
+
+  /* Mini gráfico de barras (ingresos por pieza/canal) — F5.7. */
+  .oasis-barras { display: flex; align-items: flex-end; gap: var(--espacio-3); height: 110px; }
+  .oasis-barras__col { display: flex; flex-direction: column; align-items: center; gap: var(--espacio-2); flex: 1; height: 100%; justify-content: flex-end; }
+  .oasis-barras__valor { width: 100%; min-height: 2px; background: var(--color-acento-suave); border-radius: var(--radio-sm) var(--radio-sm) 0 0; }
+  .oasis-barras__valor--destacado { background: var(--color-acento); }
+  .oasis-barras__etiqueta { font-size: var(--texto-xs); color: var(--color-texto-secundario); }
+
+  /* Mini calendario de solo lectura (espejo de Calendar/iCal) — F5.4. */
+  .oasis-calendario-mini { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .oasis-calendario-mini__cabecera { font-size: 9px; text-align: center; color: var(--color-texto-tenue); }
+  .oasis-calendario-mini__dia { aspect-ratio: 1; border-radius: 5px; background: var(--color-borde); display: flex; align-items: center; justify-content: center; font-size: var(--texto-xs); color: var(--color-texto-secundario); }
+  .oasis-calendario-mini__dia--ocupado { background: var(--color-error); color: var(--color-texto-sobre-acento); }
+
+  /* ---------------------------------------------------------------------
+     Navegación inferior para móvil (tab bar fija) y cabecera móvil
+     compacta — reemplazan al sidebar bajo 860px. Ambos bloques viven
+     siempre en el DOM (Navegacion.html) y se muestran/ocultan solo por
+     media query, sin JS.
+     --------------------------------------------------------------------- */
+  .oasis-topbar-movil { display: none; }
+  .oasis-tabbar { display: none; }
+
+  @media (max-width: 860px) {
+    .oasis-app { flex-direction: column; }
+    .oasis-nav { display: none; }
+
+    .oasis-topbar-movil {
+      display: flex;
+      align-items: center;
+      gap: var(--espacio-3);
+      background: var(--color-superficie);
+      border-bottom: 1px solid var(--color-borde-fuerte);
+      padding: var(--espacio-3) var(--espacio-4);
+      position: sticky;
+      top: 0;
+      z-index: 5;
+    }
+    .oasis-topbar-movil .oasis-nav__marca-icono { width: 28px; height: 28px; }
+    .oasis-topbar-movil .oasis-nav__marca-icono svg { width: 15px; height: 15px; }
+    .oasis-topbar-movil .oasis-nav__marca-nombre { font-size: var(--texto-base); }
+
+    .oasis-topbar { padding: 0 var(--espacio-4); }
+    .oasis-main__contenido { padding: var(--espacio-4); padding-bottom: calc(var(--alto-tabbar) + var(--espacio-6)); }
+
+    .oasis-tabbar {
+      display: flex;
+      position: fixed;
+      left: 0; right: 0; bottom: 0;
+      background: var(--color-superficie);
+      border-top: 1px solid var(--color-borde-fuerte);
+      padding: var(--espacio-2) 0 var(--espacio-3);
+      z-index: 10;
+    }
+    .oasis-tabbar__item {
+      position: relative;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      color: var(--color-texto-tenue);
+      font-size: 9.5px;
+      font-weight: var(--peso-medio);
+    }
+    .oasis-tabbar__item svg { width: 20px; height: 20px; }
+    .oasis-tabbar__item:hover { text-decoration: none; }
+    .oasis-tabbar__item--activo { color: var(--color-acento); }
+    .oasis-tabbar__contador {
+      position: absolute;
+      top: -4px;
+      right: 22%;
+      background: var(--color-dorado);
+      color: var(--color-dorado-texto);
+      font-size: 9px;
+      font-weight: var(--peso-negrita);
+      padding: 0 4px;
+      border-radius: var(--radio-full);
+    }
+
+    /* Grupo de tab-bar con menú flotante (corrección de diseño,
+       11-Jul-2026, técnico §6.7): "Config."/"Alojam." abren un pequeño
+       menú anclado justo encima de la barra fija, en vez de navegar
+       directo — ver decisión documentada en Navegacion.html. El <button>
+       reutiliza la apariencia de .oasis-tabbar__item sin ser un link. */
+    .oasis-tabbar__grupo { position: relative; flex: 1; display: flex; }
+    .oasis-tabbar__grupo .oasis-tabbar__item {
+      background: none;
+      border: none;
+      font-family: inherit;
+      width: 100%;
+    }
+    .oasis-tabbar__menu {
+      display: none;
+      position: absolute;
+      bottom: calc(100% + var(--espacio-2));
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--color-superficie);
+      border: 1px solid var(--color-borde-fuerte);
+      border-radius: var(--radio-md);
+      box-shadow: var(--sombra-sm);
+      padding: var(--espacio-2);
+      flex-direction: column;
+      gap: 2px;
+      white-space: nowrap;
+      z-index: 11;
+    }
+    .oasis-tabbar__menu--abierto { display: flex; }
+    .oasis-tabbar__menu-item {
+      padding: var(--espacio-2) var(--espacio-3);
+      border-radius: var(--radio-sm);
+      color: var(--color-texto-secundario);
+      font-size: var(--texto-xs);
+      font-weight: var(--peso-medio);
+    }
+    .oasis-tabbar__menu-item:hover { background: var(--color-fondo-secundario); text-decoration: none; }
+    .oasis-tabbar__menu-item--activo { color: var(--color-acento); background: var(--color-acento-suave); }
+  }
+
+  /* ---------------------------------------------------------------------
+     Spinner de carga — corrección de UI (11-Jul-2026, pedida directamente
+     por el PO): las pantallas que traen datos reales vía google.script.run
+     (Piezas.html, PoliticasFaq.html, Reservas.html) tardan un par de
+     segundos en responder y hasta ahora no había ningún indicador — la
+     pantalla se veía en blanco. CSS puro (`@keyframes`, sin librerías
+     externas), mismo criterio "costo $0" del proyecto.
+
+     Uso: envolver el contenedor a tapar en `.oasis-spinner-contenedor`
+     (necesita position:relative, ya incluido) y agregar dentro un
+     `.oasis-spinner-overlay` con un `.oasis-spinner` — se muestra/oculta
+     por JS agregando/quitando `.oasis-spinner-overlay--oculto`. Si la
+     pantalla dispara varias llamadas en paralelo, el JS de la pantalla
+     debe esperar a que TODAS resuelvan (éxito o error) antes de ocultarlo.
+     --------------------------------------------------------------------- */
+  .oasis-spinner-contenedor { position: relative; min-height: 80px; }
+
+  .oasis-spinner-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(243, 241, 236, 0.78); /* --color-fondo con alpha */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 3;
+    border-radius: inherit;
+  }
+  .oasis-spinner-overlay--oculto { display: none; }
+
+  .oasis-spinner {
+    width: 32px;
+    height: 32px;
+    border: 3px solid var(--color-borde-fuerte);
+    border-top-color: var(--color-acento);
+    border-radius: var(--radio-full);
+    animation: oasis-girar 0.7s linear infinite;
+  }
+
+  @keyframes oasis-girar {
+    to { transform: rotate(360deg); }
+  }
+
+  /* ---------------------------------------------------------------------
      Utilidades de espaciado (evitan estilos inline sueltos)
      --------------------------------------------------------------------- */
   .oasis-mt-1 { margin-top: var(--espacio-1); } .oasis-mt-2 { margin-top: var(--espacio-2); }
@@ -363,3 +843,10 @@
   .oasis-texto-secundario { color: var(--color-texto-secundario); }
   .oasis-texto-tenue { color: var(--color-texto-tenue); }
 </style>
+<script>
+  window.addEventListener('DOMContentLoaded', function () {
+    if (window.lucide && window.lucide.createIcons) {
+      window.lucide.createIcons();
+    }
+  });
+</script>

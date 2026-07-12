@@ -15,8 +15,10 @@ import pytest
 
 from app.google_service import ErrorGoogleService, PiezaNoEncontradaError
 from app.llm_service import (
+    COLECCION_FIRESTORE_GASTO_LLM_DEFECTO,
     AgenteLLM,
     ConfiguracionAgente,
+    ContadorGastoDiarioFirestore,
     ContadorGastoDiarioMemoria,
     EjecutorTools,
     LlamadaTool,
@@ -33,6 +35,7 @@ from app.llm_service import (
     estimar_costo_usd,
     formatear_politicas_y_faq_para_cache,
 )
+from app.security_guard import MENSAJE_REEMPLAZO_BLOQUEO, GuardiaSeguridad
 
 
 # ---------------------------------------------------------------------------
@@ -914,3 +917,265 @@ def test_agente_expone_proveedor_configurado_como_propiedad_publica():
     )
 
     assert agente.proveedor is proveedor
+
+
+# ---------------------------------------------------------------------------
+# F2.11: filtrar_respuesta -- integración de security_guard.py, TODO(F2.7)
+# ---------------------------------------------------------------------------
+def test_agente_sin_filtrar_respuesta_no_cambia_comportamiento_previo():
+    """Sin `filtrar_respuesta` (default None), el comportamiento debe ser
+    idéntico a F2.5-F2.9 -- no filtrar nada."""
+    proveedor = FakeProveedorLLM(
+        guion=[RespuestaLLM(texto="Hola, ¿en qué te ayudo?", modelo="claude-sonnet-5")]
+    )
+    agente = AgenteLLM(
+        proveedor=proveedor,
+        ejecutor_tools=EjecutorTools(FakeGoogleService()),
+        configuracion=ConfiguracionAgente(tope_gasto_diario_usd=1000.0),
+        contador_gasto=ContadorGastoDiarioMemoria(reloj_fecha=lambda: dt.date(2026, 7, 11)),
+    )
+
+    respuesta = agente.procesar_mensaje([], "hola")
+
+    assert respuesta == "Hola, ¿en qué te ayudo?"
+
+
+def test_agente_con_filtrar_respuesta_aplica_el_filtro_al_texto_final():
+    proveedor = FakeProveedorLLM(
+        guion=[RespuestaLLM(texto="texto original del LLM", modelo="claude-sonnet-5")]
+    )
+    llamadas_filtro: list[str] = []
+
+    def _filtro(texto: str) -> str:
+        llamadas_filtro.append(texto)
+        return "TEXTO FILTRADO"
+
+    agente = AgenteLLM(
+        proveedor=proveedor,
+        ejecutor_tools=EjecutorTools(FakeGoogleService()),
+        configuracion=ConfiguracionAgente(tope_gasto_diario_usd=1000.0),
+        contador_gasto=ContadorGastoDiarioMemoria(reloj_fecha=lambda: dt.date(2026, 7, 11)),
+        filtrar_respuesta=_filtro,
+    )
+
+    respuesta = agente.procesar_mensaje([], "hola")
+
+    assert respuesta == "TEXTO FILTRADO"
+    assert llamadas_filtro == ["texto original del LLM"]
+
+
+def test_agente_con_guardia_seguridad_real_bloquea_direccion_exacta():
+    """Prueba de integración end-to-end: `GuardiaSeguridad.filtrar_respuesta`
+    (F2.7) conectado de verdad vía `filtrar_respuesta`, no un doble."""
+    direccion_real = "Los Aromos 1234, depto 5, Ñuñoa"
+    guardia = GuardiaSeguridad(direccion_exacta=direccion_real)
+
+    proveedor = FakeProveedorLLM(
+        guion=[
+            RespuestaLLM(
+                texto=f"Claro, la dirección es {direccion_real}.",
+                modelo="claude-sonnet-5",
+            )
+        ]
+    )
+    agente = AgenteLLM(
+        proveedor=proveedor,
+        ejecutor_tools=EjecutorTools(FakeGoogleService()),
+        configuracion=ConfiguracionAgente(tope_gasto_diario_usd=1000.0),
+        contador_gasto=ContadorGastoDiarioMemoria(reloj_fecha=lambda: dt.date(2026, 7, 11)),
+        filtrar_respuesta=guardia.filtrar_respuesta,
+    )
+
+    respuesta = agente.procesar_mensaje([], "¿cuál es la dirección exacta?")
+
+    assert direccion_real not in respuesta
+    assert respuesta == MENSAJE_REEMPLAZO_BLOQUEO
+
+
+def test_agente_filtrar_respuesta_que_lanza_falla_cerrado():
+    """Si el callable de filtro lanza una excepción, se falla CERRADO
+    (mensaje fijo de error), nunca se devuelve el texto sin examinar."""
+    proveedor = FakeProveedorLLM(
+        guion=[RespuestaLLM(texto="texto sin examinar", modelo="claude-sonnet-5")]
+    )
+
+    def _filtro_que_falla(texto: str) -> str:
+        raise RuntimeError("filtro roto")
+
+    agente = AgenteLLM(
+        proveedor=proveedor,
+        ejecutor_tools=EjecutorTools(FakeGoogleService()),
+        configuracion=ConfiguracionAgente(tope_gasto_diario_usd=1000.0),
+        contador_gasto=ContadorGastoDiarioMemoria(reloj_fecha=lambda: dt.date(2026, 7, 11)),
+        filtrar_respuesta=_filtro_que_falla,
+    )
+
+    respuesta = agente.procesar_mensaje([], "hola")
+
+    assert respuesta == RESPUESTA_ERROR_LLM
+    assert respuesta != "texto sin examinar"
+
+
+# ---------------------------------------------------------------------------
+# F2.11: ContadorGastoDiarioFirestore
+# ---------------------------------------------------------------------------
+class FakeFirestoreSnapshot:
+    def __init__(self, datos: dict | None):
+        self._datos = datos
+
+    @property
+    def exists(self) -> bool:
+        return self._datos is not None
+
+    def to_dict(self) -> dict | None:
+        return dict(self._datos) if self._datos is not None else None
+
+
+class FakeFirestoreDocumentRef:
+    """Doble mínimo de `DocumentReference`: soporta `.get()`/`.set(...,
+    merge=True)` con incrementos "atómicos" simulados (el valor de
+    incremento se inyecta como el propio número, ver `fabrica_incremento`
+    en las pruebas -- así no hace falta el SDK real de Firestore)."""
+
+    def __init__(self, almacen: dict, clave: str):
+        self._almacen = almacen
+        self._clave = clave
+
+    def get(self):
+        return FakeFirestoreSnapshot(self._almacen.get(self._clave))
+
+    def set(self, datos: dict, merge: bool = False):
+        actual = self._almacen.setdefault(self._clave, {})
+        for campo, valor in datos.items():
+            if merge and isinstance(valor, (int, float)) and campo in actual:
+                actual[campo] = actual[campo] + valor
+            else:
+                actual[campo] = valor
+
+
+class FakeFirestoreCollection:
+    def __init__(self, almacen_coleccion: dict):
+        self._almacen_coleccion = almacen_coleccion
+
+    def document(self, clave: str) -> FakeFirestoreDocumentRef:
+        return FakeFirestoreDocumentRef(self._almacen_coleccion, clave)
+
+
+class FakeFirestoreClient:
+    def __init__(self):
+        self._colecciones: dict[str, dict] = {}
+        self.llamadas_collection: list[str] = []
+
+    def collection(self, nombre: str) -> FakeFirestoreCollection:
+        self.llamadas_collection.append(nombre)
+        return FakeFirestoreCollection(self._colecciones.setdefault(nombre, {}))
+
+
+class FirestoreQueFalla:
+    """Doble que simula Firestore caído (red/permisos): cualquier
+    `.collection(...)` lanza."""
+
+    def collection(self, nombre: str):
+        raise RuntimeError("Firestore no disponible (simulado)")
+
+
+def test_contador_gasto_firestore_costo_acumulado_hoy_sin_documento_es_cero():
+    cliente = FakeFirestoreClient()
+    contador = ContadorGastoDiarioFirestore(
+        cliente=cliente,
+        reloj_fecha=lambda: dt.date(2026, 7, 11),
+        fabrica_incremento=lambda monto: monto,
+    )
+
+    assert contador.costo_acumulado_hoy() == 0.0
+
+
+def test_contador_gasto_firestore_registra_y_acumula_costos():
+    cliente = FakeFirestoreClient()
+    contador = ContadorGastoDiarioFirestore(
+        cliente=cliente,
+        reloj_fecha=lambda: dt.date(2026, 7, 11),
+        fabrica_incremento=lambda monto: monto,
+    )
+
+    contador.registrar_costo(0.30)
+    contador.registrar_costo(0.20)
+
+    assert contador.costo_acumulado_hoy() == pytest.approx(0.50)
+
+
+def test_contador_gasto_firestore_usa_un_documento_distinto_por_dia():
+    """Al cambiar la fecha (según `reloj_fecha`) se lee/escribe un
+    documento distinto -- no hace falta lógica explícita de reinicio."""
+    cliente = FakeFirestoreClient()
+    fecha_actual = {"valor": dt.date(2026, 7, 11)}
+    contador = ContadorGastoDiarioFirestore(
+        cliente=cliente,
+        reloj_fecha=lambda: fecha_actual["valor"],
+        fabrica_incremento=lambda monto: monto,
+    )
+
+    contador.registrar_costo(0.9)
+    assert contador.costo_acumulado_hoy() == pytest.approx(0.9)
+
+    fecha_actual["valor"] = dt.date(2026, 7, 12)
+    assert contador.costo_acumulado_hoy() == 0.0
+
+
+def test_contador_gasto_firestore_documento_id_es_fecha_iso():
+    cliente = FakeFirestoreClient()
+    contador = ContadorGastoDiarioFirestore(
+        cliente=cliente,
+        reloj_fecha=lambda: dt.date(2026, 7, 11),
+        fabrica_incremento=lambda monto: monto,
+    )
+
+    contador.registrar_costo(1.0)
+
+    assert "2026-07-11" in cliente._colecciones[COLECCION_FIRESTORE_GASTO_LLM_DEFECTO]
+
+
+def test_contador_gasto_firestore_costo_acumulado_hoy_falla_abierto_ante_error():
+    """Si Firestore no responde, `costo_acumulado_hoy()` no debe lanzar --
+    devuelve 0.0 (fallo abierto, ver docstring de la clase)."""
+    contador = ContadorGastoDiarioFirestore(
+        cliente=FirestoreQueFalla(),
+        reloj_fecha=lambda: dt.date(2026, 7, 11),
+    )
+
+    assert contador.costo_acumulado_hoy() == 0.0
+
+
+def test_contador_gasto_firestore_registrar_costo_falla_abierto_ante_error():
+    """Si Firestore no responde, `registrar_costo()` no debe lanzar --
+    simplemente se pierde ese registro puntual de telemetría."""
+    contador = ContadorGastoDiarioFirestore(
+        cliente=FirestoreQueFalla(),
+        reloj_fecha=lambda: dt.date(2026, 7, 11),
+    )
+
+    contador.registrar_costo(0.5)  # no debe lanzar
+
+
+def test_agente_con_contador_gasto_firestore_bloquea_al_superar_tope():
+    """Integración end-to-end: `ContadorGastoDiarioFirestore` conectado de
+    verdad (doble de Firestore) como `contador_gasto` de `AgenteLLM`,
+    mismo comportamiento que con `ContadorGastoDiarioMemoria` (F2.5)."""
+    cliente = FakeFirestoreClient()
+    contador = ContadorGastoDiarioFirestore(
+        cliente=cliente,
+        reloj_fecha=lambda: dt.date(2026, 7, 11),
+        fabrica_incremento=lambda monto: monto,
+    )
+    contador.registrar_costo(5.0)  # ya por sobre el tope por defecto (1.0)
+
+    agente = AgenteLLM(
+        proveedor=ProveedorQueNuncaDebeLlamarse(),
+        ejecutor_tools=EjecutorTools(FakeGoogleService()),
+        configuracion=ConfiguracionAgente(tope_gasto_diario_usd=1.0),
+        contador_gasto=contador,
+    )
+
+    respuesta = agente.procesar_mensaje([], "¿tienen piezas libres para agosto?")
+
+    assert respuesta == RESPUESTA_TOPE_GASTO_ALCANZADO

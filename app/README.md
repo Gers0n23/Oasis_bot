@@ -11,25 +11,28 @@ negocio.
 | Archivo | Qué hace | Historia |
 | --- | --- | --- |
 | `cache.py` | `CacheTTL`: caché en memoria con expiración por tiempo, genérica (no depende de Sheets/Calendar). La usa `google_service.py` para `Piezas`/`Politicas`/`FAQ` (§4.2). | F2.4 |
-| `google_service.py` | `GoogleService`: capa de acceso a Google Sheets/Calendar con la **service account** (§3.4). Implementa el acceso a datos de las tools 1-4 de §4.3 (`consultar_disponibilidad`, `info_pieza`, `obtener_politicas_y_faq`, `crear_prereserva`). No conoce nada de LLM ni de WhatsApp. | F2.4 |
-| `llm_service.py` | Interfaz agnóstica de proveedor LLM (`ProveedorLLM`: `ProveedorAnthropic`/`ProveedorDeepSeek`, seleccionable por `LLM_PROVIDER`), tools del agente (§4.3, puntos 1-5, vía `EjecutorTools` que delega en `GoogleService`), system prompt parametrizable (§4.4) y tope de gasto LLM diario (§4.2, `ContadorGastoDiario`). Orquestador: `AgenteLLM`. | F2.5 |
-| `security_guard.py` | `GuardiaSeguridad`: filtro determinístico de salida (dirección exacta desde `Politicas.direccion_exacta`, confirmaciones indebidas de reserva) antes de enviar cualquier respuesta a WhatsApp (§4.3, "Regla de oro"). Standalone: no depende de `main.py`/webhook. | F2.7 |
-| `copiloto_ab.py` | `ModoCopilotoAB`: genera, para el mismo mensaje/historial, las 3 respuestas de Claude Sonnet 5 / Claude Haiku 4.5 / DeepSeek-V3 (§4.5), con telemetría (latencia/tokens/costo) de cada una. `crear_agentes_comparativa_ab()` arma los 3 `AgenteLLM` (uno por modelo) sobre el mismo `GoogleService`. Punto de extensión `notificar_callback` (por defecto loguea, `TODO(F2.2)` para el envío real al WhatsApp del admin). | F2.8 |
-| `modo_autonomo.py` | `ModoAutonomoSupervisado`: responde de verdad y de forma autónoma con UN modelo (el "modelo óptimo validado", por defecto Claude Haiku 4.5), pasa cada respuesta por `security_guard.py` (F2.7) antes de considerarla final, y activa una reversión automática y persistente a Claude Sonnet 5 (`EstadoCircuitoAutonomo`) cuando el modelo primario acumula fallos consecutivos (error de proveedor o bloqueo del guard). `crear_agentes_modo_autonomo()` arma el par primario/respaldo reutilizando `MODELOS_COMPARATIVA_AB` (F2.8). | F2.9 |
+| `google_service.py` | `GoogleService`: capa de acceso a Google Sheets/Calendar con la **service account** (§3.4). Implementa el acceso a datos de las tools 1-4 de §4.3 (`consultar_disponibilidad`, `info_pieza`, `obtener_politicas_y_faq`, `crear_prereserva`) y la escritura/lectura de telemetría (`registrar_metrica_modelo`/`obtener_metricas_modelos`, F2.11). No conoce nada de LLM ni de WhatsApp. | F2.4, F2.11 |
+| `llm_service.py` | Interfaz agnóstica de proveedor LLM (`ProveedorLLM`: `ProveedorAnthropic`/`ProveedorDeepSeek`, seleccionable por `LLM_PROVIDER`), tools del agente (§4.3, puntos 1-5, vía `EjecutorTools` que delega en `GoogleService`), system prompt parametrizable (§4.4) y tope de gasto LLM diario (§4.2, `ContadorGastoDiario`: `ContadorGastoDiarioMemoria` para desarrollo, `ContadorGastoDiarioFirestore` para producción, F2.11). Orquestador: `AgenteLLM`, que ahora también integra el filtro de `security_guard.py` vía el parámetro opcional `filtrar_respuesta` (F2.11, resuelve el `TODO(F2.7)`). | F2.5, F2.11 |
+| `security_guard.py` | `GuardiaSeguridad`: filtro determinístico de salida (dirección exacta desde `Politicas.direccion_exacta`, confirmaciones indebidas de reserva) antes de enviar cualquier respuesta a WhatsApp (§4.3, "Regla de oro"). Standalone: no depende de `main.py`/webhook; se conecta a `AgenteLLM` vía `filtrar_respuesta=guardia.filtrar_respuesta` (F2.11). | F2.7 |
+| `copiloto_ab.py` | `ModoCopilotoAB`: genera, para el mismo mensaje/historial, las 3 respuestas de Claude Sonnet 5 / Claude Haiku 4.5 / DeepSeek-V3 (§4.5), con telemetría (latencia/tokens/costo) de cada una. `crear_agentes_comparativa_ab()` arma los 3 `AgenteLLM` (uno por modelo) sobre el mismo `GoogleService`. Punto de extensión `notificar_callback` (por defecto loguea, `TODO(F2.2)` para el envío real al WhatsApp del admin). `registrar_metricas_en_sheets()`/`notificar_con_metricas()` (F2.11) conectan la escritura real en `Metricas_Modelos`, sin activarse por defecto. | F2.8, F2.11 |
+| `modo_autonomo.py` | `ModoAutonomoSupervisado`: responde de verdad y de forma autónoma con UN modelo (el "modelo óptimo validado", por defecto Claude Haiku 4.5), pasa cada respuesta por `security_guard.py` (F2.7) antes de considerarla final, y activa una reversión automática y persistente a Claude Sonnet 5 (`EstadoCircuitoAutonomo`) cuando el modelo primario acumula fallos consecutivos (error de proveedor o bloqueo del guard). `crear_agentes_modo_autonomo()` arma el par primario/respaldo reutilizando `MODELOS_COMPARATIVA_AB` (F2.8). `registrar_metrica_resultado_autonomo()` (F2.11) escribe la telemetría en `Metricas_Modelos`. | F2.9 |
 
 ## Próximos módulos (no implementados todavía, layout previsto)
 
 - `main.py` — app FastAPI, endpoints `GET/POST /webhook`, validación de
   firma `X-Hub-Signature-256`, idempotencia por `message_id` en Firestore
-  (§4.2). **F2.2.** Cuando exista, debe pasar el texto que devuelve
-  `AgenteLLM.procesar_mensaje` por `GuardiaSeguridad.filtrar_respuesta(...)`
-  (`security_guard.py`, F2.7 ya implementado) antes de enviarlo a
-  WhatsApp -- `llm_service.py` deja marcado con `TODO(F2.7)` el punto
-  exacto de esa conexión, todavía pendiente porque depende del webhook.
-  Durante la fase de Copiloto A/B (§4.5, F2.8), el destino de
-  `ComparacionCopilotoAB.resumen_texto()` (o un formato equivalente) es el
-  WhatsApp del administrador, no del cliente -- `copiloto_ab.py` deja
-  marcado `TODO(F2.2)` en el punto exacto donde conectar ese envío real.
+  (§4.2). **F2.2.** Cuando exista, debe construir `AgenteLLM(...,
+  filtrar_respuesta=GuardiaSeguridad(direccion_exacta=...).filtrar_respuesta)`
+  (`security_guard.py`, F2.7; wiring resuelto en F2.11 -- ver más abajo)
+  antes de enviar el texto a WhatsApp. Durante la fase de Copiloto A/B
+  (§4.5, F2.8), el destino de `ComparacionCopilotoAB.resumen_texto()` (o un
+  formato equivalente) es el WhatsApp del administrador, no del cliente --
+  `copiloto_ab.py` deja marcado `TODO(F2.2)` en el punto exacto donde
+  conectar ese envío real. `main.py` es también quien debe pasar
+  `GOOGLE_SERVICE_ACCOUNT_KEY_JSON`/`GOOGLE_SPREADSHEET_ID` (ya usados por
+  `GoogleService`, F2.4) y, para el tope de gasto en producción, construir
+  `AgenteLLM(..., contador_gasto=ContadorGastoDiarioFirestore())` (F2.11)
+  en vez de la implementación en memoria.
 
 ## `copiloto_ab.py` (F2.8) — decisiones de diseño
 
@@ -223,6 +226,67 @@ dict `politicas` que devuelve `GoogleService.obtener_politicas_y_faq()`).
   dispara en cada prereserva real) y el `escalar_callback` de
   `EjecutorTools` (F2.5, se dispara cuando el LLM invoca
   `escalar_a_humano`); `crear_agentes_modo_autonomo()` solo los conecta.
+
+## F2.11 — cierre de pendientes técnicos (`filtrar_respuesta`, Firestore, `Metricas_Modelos`)
+
+Tarjeta de cierre técnico (Docs/TABLERO.md), sin dependencias de
+Meta/WhatsApp -- resuelve 3 pendientes explícitos dejados por F2.5/F2.7/F2.8/F2.9:
+
+- **`AgenteLLM.procesar_mensaje` / `TODO(F2.7)` resuelto**: nuevo parámetro
+  opcional de constructor `filtrar_respuesta: Callable[[str], str] | None`
+  (`app/llm_service.py`). Si se entrega, el texto final (incluso los
+  mensajes fijos de error/tope de gasto, inofensivos para el filtro) pasa
+  por él antes de devolverse. Deliberadamente un callable neutro, NO un
+  import directo de `GuardiaSeguridad` -- mismo nivel de desacoplamiento
+  que `obtener_contenido_cacheable` (F2.6). Conectar la guardia real es
+  una línea: `AgenteLLM(..., filtrar_respuesta=GuardiaSeguridad(
+  direccion_exacta=politicas["direccion_exacta"]).filtrar_respuesta)`.
+  **Fallo cerrado**: si el callable lanza una excepción, se responde con
+  el mensaje fijo `RESPUESTA_ERROR_LLM` -- a diferencia de
+  `obtener_contenido_cacheable` (fallar abierto es seguro ahí, es solo una
+  optimización de caché), un filtro de seguridad que falla NUNCA debe
+  dejar pasar el texto sin examinar.
+- **`ContadorGastoDiarioFirestore`** (`app/llm_service.py`): implementación
+  real de `ContadorGastoDiario` respaldada por Cloud Firestore, apta para
+  Cloud Run con `min-instances=0` (contador compartido entre instancias,
+  a diferencia de `ContadorGastoDiarioMemoria`). Un documento por día
+  (colección `gasto_llm_diario`, id = fecha ISO) con incremento atómico
+  (`firestore.Increment`, inyectable vía `fabrica_incremento` para
+  pruebas sin SDK real) -- evita perder incrementos por solicitudes
+  concurrentes de distintas instancias de Cloud Run escribiendo el mismo
+  día. **Fallo abierto** ante errores de Firestore (red, permisos): tanto
+  `costo_acumulado_hoy()` como `registrar_costo()` capturan cualquier
+  excepción, la registran con `logging.warning` y siguen sin romper la
+  conversación -- decisión consciente (caso borde no cubierto por técnico
+  §4.2): se prioriza que el bot de WhatsApp siga respondiendo (aunque
+  temporalmente sin protección de tope de gasto) sobre bloquear toda la
+  conversación por una falla transitoria de infraestructura de
+  telemetría. `google-cloud-firestore` pasa de comentado a dependencia
+  real en `requirements.txt`.
+- **`GoogleService.registrar_metrica_modelo(...)` / `obtener_metricas_modelos()`**
+  (`app/google_service.py`): cierra el `TODO(Metricas_Modelos)` dejado por
+  F2.8/F2.9. Escribe/lee la hoja `Metricas_Modelos` (§3.2: `fecha |
+  telefono | modelo_usado | latencia_segundos | tokens_entrada |
+  tokens_salida | costo_usd | notas`). Sin caché TTL (a diferencia de
+  Piezas/Politicas/FAQ): crece con cada conversación y su consumo previsto
+  (F5.12, panel "Gasto LLM por modelo" del dashboard) necesita datos
+  frescos. `copiloto_ab.py` gana `registrar_metricas_en_sheets()` (una
+  fila por cada una de las 3 `RespuestaComparativa`, incluidas las que
+  fallaron) y `notificar_con_metricas()` (compone esa escritura con
+  cualquier `notificar_callback`); `modo_autonomo.py` gana
+  `registrar_metrica_resultado_autonomo()`. Ninguna de las dos se activa
+  por defecto en `ModoCopilotoAB`/`ModoAutonomoSupervisado` -- son wiring
+  explícito para quien conecte el flujo real (F2.2), no cambian el
+  comportamiento ya probado de F2.8/F2.9.
+
+**Pendiente explícito, fuera de alcance de F2.11**: no hay validación en
+vivo contra un proyecto Firestore real ni contra el spreadsheet real (sin
+credenciales disponibles en este entorno) -- las 3 piezas están cubiertas
+por pruebas automatizadas con dobles de prueba (`tests/test_llm_service.py`,
+`tests/test_google_service.py`, `tests/test_copiloto_ab.py`,
+`tests/test_modo_autonomo.py`), sin red ni credenciales reales. La
+validación en vivo queda para cuando F2.2 (webhook real) conecte estos
+módulos con credenciales de producción.
 
 ## Credenciales (service account, §3.4)
 

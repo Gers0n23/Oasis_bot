@@ -95,11 +95,16 @@ TODO(F2.2): igual que F2.4/F2.5/F2.7/F2.8, el envío real a WhatsApp
 (cliente y admin) no existe todavía -- `notificar_reversion_callback` por
 defecto solo hace `logging`.
 
-TODO(Metricas_Modelos): igual que F2.8, `ResultadoAutonomo.resultado_llm`
-ya trae todos los campos que necesita la hoja `Metricas_Modelos` (§3.2)
-para la fila de telemetría; escribirla de verdad sigue pendiente de
-`GoogleService.registrar_metrica_modelo(...)` (tarjeta posterior, F2.10 o
-explícita).
+Metricas_Modelos (F2.11, cierra el TODO que dejó esta tarjeta):
+`GoogleService.registrar_metrica_modelo(...)` (`app/google_service.py`) ya
+existe. Este módulo agrega `registrar_metrica_resultado_autonomo()`, que
+escribe una fila con los datos de `ResultadoAutonomo.resultado_llm`; queda
+como función suelta para que quien orqueste el flujo real (F2.2, el
+webhook) la invoque después de `ModoAutonomoSupervisado.procesar_mensaje`
+-- no se conecta automáticamente dentro de `procesar_mensaje` porque esta
+tarjeta no tiene el número de teléfono real del cliente disponible con
+certeza en todos los contextos de prueba/uso (queda explícito en la firma
+del helper, `telefono` obligatorio).
 """
 
 from __future__ import annotations
@@ -211,6 +216,35 @@ def notificar_reversion_por_log(motivo: str, resumen: str) -> None:
     un envío real al WhatsApp del admin cuando exista el webhook."""
     logger.warning(
         "Modo autónomo: reversión a Sonnet 5 activada (%s): %s", motivo, resumen
+    )
+
+
+def registrar_metrica_resultado_autonomo(
+    google_service: GoogleService,
+    resultado: ResultadoAutonomo,
+    telefono: str,
+) -> None:
+    """Escribe en `Metricas_Modelos` (F2.11) la telemetría de un
+    `ResultadoAutonomo` (ver docstring del módulo). Se deja como función
+    suelta -- no un callback conectado automáticamente dentro de
+    `ModoAutonomoSupervisado.procesar_mensaje` -- para que el llamador
+    (el futuro webhook, F2.2) decida cuándo invocarla con el `telefono`
+    real del cliente."""
+    resultado_llm = resultado.resultado_llm
+    notas = f"modo=autonomo clave={resultado.clave_modelo_usado}"
+    if resultado.uso_respaldo:
+        notas += " uso_respaldo=true"
+    if resultado.fallo_detectado:
+        notas += f" fallo_detectado={resultado.fallo_detectado}"
+    google_service.registrar_metrica_modelo(
+        fecha=dt.datetime.now(),
+        telefono=telefono,
+        modelo_usado=resultado_llm.modelo,
+        latencia_segundos=resultado_llm.latencia_segundos,
+        tokens_entrada=resultado_llm.tokens_entrada,
+        tokens_salida=resultado_llm.tokens_salida,
+        costo_usd=resultado_llm.costo_usd,
+        notas=notas,
     )
 
 

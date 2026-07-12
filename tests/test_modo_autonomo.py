@@ -31,6 +31,7 @@ from app.modo_autonomo import (
     ModoAutonomoSupervisado,
     crear_agentes_modo_autonomo,
     notificar_reversion_por_log,
+    registrar_metrica_resultado_autonomo,
 )
 from app.security_guard import GuardiaSeguridad
 
@@ -47,6 +48,7 @@ class FakeGoogleService:
         self.info_pieza_resultado = {"id_pieza": "P1", "nombre": "Pieza 1"}
         self.crear_prereserva_resultado = {"id_reserva": "abc123"}
         self.obtener_politicas_y_faq_resultado = {"politicas": {}, "faq": []}
+        self.metricas_registradas: list[dict] = []
 
     def consultar_disponibilidad(self, **kwargs):
         self.llamadas.append(("consultar_disponibilidad", kwargs))
@@ -63,6 +65,10 @@ class FakeGoogleService:
     def crear_prereserva(self, **kwargs):
         self.llamadas.append(("crear_prereserva", kwargs))
         return self.crear_prereserva_resultado
+
+    def registrar_metrica_modelo(self, **kwargs):
+        self.llamadas.append(("registrar_metrica_modelo", kwargs))
+        self.metricas_registradas.append(kwargs)
 
 
 class FakeProveedorLLM:
@@ -407,3 +413,53 @@ def test_notificar_reversion_por_log_no_lanza(caplog):
     with caplog.at_level("WARNING", logger="oasis_bot.modo_autonomo"):
         notificar_reversion_por_log(MOTIVO_REVERSION_ERROR_PROVEEDOR, "resumen de prueba")
     assert "resumen de prueba" in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# F2.11: registrar_metrica_resultado_autonomo
+# ---------------------------------------------------------------------------
+def test_registrar_metrica_resultado_autonomo_escribe_fila_con_datos_del_resultado():
+    google_service = FakeGoogleService()
+    respuestas_por_modelo = _guion_con(
+        CLAVE_MODELO_PRIMARIO_DEFECTO, ["Hola, ¿en qué te ayudo?"]
+    )
+    agente_primario, agente_respaldo = crear_agentes_modo_autonomo(
+        google_service,
+        configuracion=ConfiguracionAgente(tope_gasto_diario_usd=1000.0),
+        fabrica_proveedor=_fabrica_proveedor_fake(respuestas_por_modelo),
+    )
+    guardia = GuardiaSeguridad(direccion_exacta=DIRECCION_EXACTA_REAL)
+    modo = ModoAutonomoSupervisado(agente_primario, agente_respaldo, guardia)
+
+    resultado = modo.procesar_mensaje([], "hola", telefono="+56911112222")
+    registrar_metrica_resultado_autonomo(google_service, resultado, telefono="+56911112222")
+
+    assert len(google_service.metricas_registradas) == 1
+    metrica = google_service.metricas_registradas[0]
+    assert metrica["telefono"] == "+56911112222"
+    assert metrica["modelo_usado"] == resultado.resultado_llm.modelo
+    assert metrica["tokens_entrada"] == resultado.resultado_llm.tokens_entrada
+    assert metrica["costo_usd"] == resultado.resultado_llm.costo_usd
+    assert "clave=claude_haiku_4_5" in metrica["notas"]
+
+
+def test_registrar_metrica_resultado_autonomo_no_se_llama_automaticamente():
+    """`ModoAutonomoSupervisado.procesar_mensaje` no escribe en
+    Metricas_Modelos por sí solo -- es responsabilidad explícita del
+    llamador invocar `registrar_metrica_resultado_autonomo` (ver docstring
+    del módulo)."""
+    google_service = FakeGoogleService()
+    respuestas_por_modelo = _guion_con(
+        CLAVE_MODELO_PRIMARIO_DEFECTO, ["Hola, ¿en qué te ayudo?"]
+    )
+    agente_primario, agente_respaldo = crear_agentes_modo_autonomo(
+        google_service,
+        configuracion=ConfiguracionAgente(tope_gasto_diario_usd=1000.0),
+        fabrica_proveedor=_fabrica_proveedor_fake(respuestas_por_modelo),
+    )
+    guardia = GuardiaSeguridad(direccion_exacta=DIRECCION_EXACTA_REAL)
+    modo = ModoAutonomoSupervisado(agente_primario, agente_respaldo, guardia)
+
+    modo.procesar_mensaje([], "hola", telefono="+56911112222")
+
+    assert google_service.metricas_registradas == []

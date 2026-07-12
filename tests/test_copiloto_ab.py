@@ -20,7 +20,9 @@ from app.copiloto_ab import (
     ModoCopilotoAB,
     RespuestaComparativa,
     crear_agentes_comparativa_ab,
+    notificar_con_metricas,
     notificar_por_log,
+    registrar_metricas_en_sheets,
 )
 from app.llm_service import (
     ConfiguracionAgente,
@@ -39,6 +41,7 @@ class FakeGoogleService:
         self.info_pieza_resultado = {"id_pieza": "P1", "nombre": "Pieza 1"}
         self.crear_prereserva_resultado = {"id_reserva": "abc123"}
         self.obtener_politicas_y_faq_resultado = {"politicas": {}, "faq": []}
+        self.metricas_registradas: list[dict] = []
 
     def consultar_disponibilidad(self, **kwargs):
         self.llamadas.append(("consultar_disponibilidad", kwargs))
@@ -55,6 +58,10 @@ class FakeGoogleService:
     def crear_prereserva(self, **kwargs):
         self.llamadas.append(("crear_prereserva", kwargs))
         return self.crear_prereserva_resultado
+
+    def registrar_metrica_modelo(self, **kwargs):
+        self.llamadas.append(("registrar_metrica_modelo", kwargs))
+        self.metricas_registradas.append(kwargs)
 
 
 class FakeProveedorLLM:
@@ -275,6 +282,113 @@ def test_resumen_texto_incluye_las_3_respuestas():
     assert "claude_sonnet_5" in texto
     assert "deepseek_v3" in texto
     assert "error=timeout" in texto
+
+
+# ---------------------------------------------------------------------------
+# F2.11: registrar_metricas_en_sheets / notificar_con_metricas
+# ---------------------------------------------------------------------------
+def test_registrar_metricas_en_sheets_escribe_una_fila_por_respuesta():
+    google_service = FakeGoogleService()
+    comparacion = ComparacionCopilotoAB(
+        telefono="+56944444444",
+        mensaje_usuario="¿precio de la pieza P1?",
+        fecha=dt.datetime(2026, 7, 11, 10, 0, 0),
+        respuestas=[
+            RespuestaComparativa(
+                clave_modelo="claude_sonnet_5",
+                proveedor="anthropic",
+                modelo="claude-sonnet-5",
+                texto="Respuesta A",
+                latencia_segundos=1.23,
+                tokens_entrada=100,
+                tokens_salida=20,
+                tokens_cache_creacion=0,
+                tokens_cache_lectura=0,
+                costo_usd=0.001,
+            ),
+            RespuestaComparativa(
+                clave_modelo="deepseek_v3",
+                proveedor="deepseek",
+                modelo="",
+                texto="",
+                latencia_segundos=0.0,
+                tokens_entrada=0,
+                tokens_salida=0,
+                tokens_cache_creacion=0,
+                tokens_cache_lectura=0,
+                costo_usd=0.0,
+                error="timeout",
+            ),
+        ],
+    )
+
+    registrar_metricas_en_sheets(google_service, comparacion)
+
+    assert len(google_service.metricas_registradas) == 2
+    primera = google_service.metricas_registradas[0]
+    assert primera["telefono"] == "+56944444444"
+    assert primera["modelo_usado"] == "claude-sonnet-5"
+    assert primera["costo_usd"] == 0.001
+    assert "clave=claude_sonnet_5" in primera["notas"]
+
+    segunda = google_service.metricas_registradas[1]
+    assert segunda["modelo_usado"] == ""
+    assert "error=timeout" in segunda["notas"]
+
+
+def test_notificar_con_metricas_registra_y_luego_notifica():
+    google_service = FakeGoogleService()
+    comparacion = ComparacionCopilotoAB(
+        telefono="+56955555555",
+        mensaje_usuario="hola",
+        fecha=dt.datetime(2026, 7, 11, 9, 0, 0),
+        respuestas=[
+            RespuestaComparativa(
+                clave_modelo="claude_sonnet_5",
+                proveedor="anthropic",
+                modelo="claude-sonnet-5",
+                texto="hola, ¿en qué te ayudo?",
+                latencia_segundos=0.8,
+                tokens_entrada=50,
+                tokens_salida=10,
+                tokens_cache_creacion=0,
+                tokens_cache_lectura=0,
+                costo_usd=0.0005,
+            )
+        ],
+    )
+    orden_de_llamadas: list[str] = []
+    google_service_registra_orden = google_service.registrar_metrica_modelo
+
+    def _registrar_con_orden(**kwargs):
+        orden_de_llamadas.append("registrar")
+        return google_service_registra_orden(**kwargs)
+
+    google_service.registrar_metrica_modelo = _registrar_con_orden
+
+    def _notificar_callback(comp):
+        orden_de_llamadas.append("notificar")
+
+    callback = notificar_con_metricas(google_service, notificar_callback=_notificar_callback)
+    callback(comparacion)
+
+    assert len(google_service.metricas_registradas) == 1
+    assert orden_de_llamadas == ["registrar", "notificar"]
+
+
+def test_notificar_con_metricas_no_se_activa_por_defecto_en_modo_copiloto_ab():
+    """ModoCopilotoAB sigue usando notificar_por_log por defecto (F2.8) --
+    conectar Metricas_Modelos es un wiring explícito (F2.11), no automático."""
+    google_service = FakeGoogleService()
+    agentes = crear_agentes_comparativa_ab(
+        google_service,
+        fabrica_proveedor=_fabrica_proveedor_fake(_respuestas_simples_por_modelo()),
+    )
+    modo = ModoCopilotoAB(agentes)
+
+    modo.procesar([], "hola", telefono="+56966666666")
+
+    assert google_service.metricas_registradas == []
 
 
 def test_notificar_por_log_no_lanza(caplog):

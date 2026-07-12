@@ -12,8 +12,11 @@ google-auth-httplib2>=0.2.0
 anthropic>=0.40.0
 openai>=1.50.0
 
+# --- Tope de gasto LLM diario con Firestore real (F2.11,
+# app/llm_service.py, ContadorGastoDiarioFirestore) ---
+google-cloud-firestore>=2.16.0
+
 # --- Backend (se irá completando en las historias de Fase 2: F2.1-F2.3) ---
 # fastapi
 # uvicorn[standard]
-# google-cloud-firestore
 # httpx

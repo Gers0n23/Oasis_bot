@@ -126,7 +126,8 @@ def test_aplicar_validaciones_genera_una_request_por_columna_validada():
     )
     assert len(requests) == total_columnas_con_validacion
 
-    # La validación de Piezas.estado debe restringirse a activa/mantencion.
+    # La validación de Piezas.estado debe restringirse a
+    # activa/mantencion/inactiva (F5.8 agregó "inactiva").
     valores_estado_pieza = next(
         r["setDataValidation"]["rule"]["condition"]["values"]
         for r in requests
@@ -135,6 +136,7 @@ def test_aplicar_validaciones_genera_una_request_por_columna_validada():
     assert {v["userEnteredValue"] for v in valores_estado_pieza} == {
         "activa",
         "mantencion",
+        "inactiva",
     }
 
 

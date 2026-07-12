@@ -418,6 +418,45 @@ Un único archivo: **`BD - Arriendo de Piezas`**, con las siguientes hojas. **No
 > `GoogleService.registrar_metrica_modelo(...)` (tarjeta posterior). Ver
 > `app/README.md` para el detalle completo.
 
+> **Nota de implementación (F2.11, "cierre de pendientes técnicos ya
+> identificados"):** cierra los 3 pendientes explícitos que dejaron
+> F2.5/F2.7/F2.8/F2.9 (ver notas arriba). (1) `AgenteLLM` (`app/llm_service.py`)
+> gana el parámetro opcional de constructor `filtrar_respuesta` (callable
+> `str -> str`), que resuelve el `TODO(F2.7)`: si se entrega (típicamente
+> `GuardiaSeguridad.filtrar_respuesta` de `security_guard.py`), el texto
+> final de `procesar_mensaje`/`procesar_mensaje_detallado` pasa por él
+> antes de devolverse; si el callable lanza, se falla CERRADO (mensaje
+> fijo de error), nunca se envía el texto sin examinar -- deliberadamente
+> distinto del criterio "fallar abierto" usado en `obtener_contenido_
+> cacheable` (F2.6), porque ahí un fallo solo pierde una optimización de
+> caché, mientras que aquí un fallo del filtro de seguridad no debe dejar
+> pasar contenido sin examinar. (2) `ContadorGastoDiarioFirestore`
+> (`app/llm_service.py`): implementación real del tope de gasto diario
+> (§4.2) respaldada por Cloud Firestore -- un documento por día con
+> incremento atómico (`firestore.Increment`), apta para Cloud Run con
+> `min-instances=0` a diferencia de `ContadorGastoDiarioMemoria`. Caso
+> borde no cubierto por §4.2, decisión documentada aquí: ante un error de
+> Firestore (red, permisos), esta implementación **falla abierto**
+> (`costo_acumulado_hoy()` devuelve `0.0`, `registrar_costo()` solo
+> registra un `logging.warning`) -- se prioriza que el bot de WhatsApp
+> siga respondiendo (aunque temporalmente sin protección de tope de
+> gasto) sobre bloquear la conversación completa por una falla
+> transitoria de infraestructura de telemetría; `google-cloud-firestore`
+> pasa de comentado a dependencia real en `requirements.txt`. (3)
+> `GoogleService.registrar_metrica_modelo(...)`/`obtener_metricas_modelos()`
+> (`app/google_service.py`): escriben/leen la hoja `Metricas_Modelos`
+> (§3.2), sin caché TTL (a diferencia de Piezas/Politicas/FAQ, esta hoja
+> crece con cada conversación y su consumo previsto, F5.12, necesita datos
+> frescos). `copiloto_ab.py`/`modo_autonomo.py` ganan helpers
+> (`registrar_metricas_en_sheets`/`notificar_con_metricas`/
+> `registrar_metrica_resultado_autonomo`) que conectan esa escritura, pero
+> NO se activan por defecto en `ModoCopilotoAB`/`ModoAutonomoSupervisado` --
+> quedan como wiring explícito para F2.2. Sin validación en vivo (sin
+> credenciales de Firestore/Sheets reales en este entorno): cubierto por
+> pruebas automatizadas con dobles de prueba, la validación real queda
+> para cuando F2.2 conecte estos módulos en producción. Ver `app/README.md`
+> para el detalle completo.
+
 > **Nota de implementación (F2.4):** `google_service.py` (`app/`) implementa el acceso a datos de las tools 1-4 de §4.3 con la **service account** (no el OAuth de `scripts/`), con `CacheTTL` (`app/cache.py`) de ~5 min para `Piezas`/`Politicas`/`FAQ` según lo pedido en §4.2. Caso borde no cubierto por el diseño original: el documento dice que "los meses de temporada alta se definen en `Politicas`" (§3.2, columna `tarifa_temporada_alta` de `Piezas`), pero el esquema de `Politicas` (`scripts/esquema_sheets.py`) no tiene un campo para esos meses. Es una decisión de negocio pendiente (qué meses son y cómo se listan), no de código, así que `consultar_disponibilidad`/`crear_prereserva` **no aplican `tarifa_temporada_alta` todavía**: solo alternan entre `tarifa_noche` y `tarifa_finde` (si el rango incluye una noche de viernes o sábado). Cuando el PO defina el campo de temporada alta, se agrega a `esquema_sheets.py` y a la selección de tarifa. La notificación a los dueños por WhatsApp y la actualización de `Leads`/`Clientes` en `crear_prereserva` (§4.3 punto 4) quedan explícitamente fuera de esta tarjeta — dependen de F2.2 (envío de WhatsApp) y de F4.1/F4.2 (Fase 4); se dejó un parámetro `notificar_callback` opcional como punto de extensión. Ver `app/README.md` para el layout completo del backend.
 
 **Lo que permanece manual sí o sí (y por qué):**
@@ -761,6 +800,220 @@ Las mejoras técnicas de robustez (idempotencia, caché, tope de gasto — §4.2
 > arriba, para que F5.3+ las tenga a la vista sin releer este
 > documento. No requiere validación en vivo (es documentación de
 > diseño, sin código ni infraestructura).
+>
+> **Nota de implementación (F5.3-F5.7, pantallas de negocio)**: las 5
+> pantallas (`webapp/Piezas.html`, `Reservas.html`, `Alojamientos.html`,
+> `Clientes.html`, `Dashboard.html`) se construyeron a partir de dos
+> insumos — el mockup de palitos (F5.2) y un mockup visual del
+> proyecto Claude Design usado únicamente como referencia de *layout*
+> (grillas, jerarquía de tarjetas, columnas de tabla); su paleta
+> verde/madera no se adoptó, la paleta oficial sigue siendo la
+> terracota de `Estilos.html` (F5.1). Decisiones clave, documentadas en
+> detalle en `webapp/README.md`: (1) **templating** con scriptlets
+> nativos de Apps Script (`<?= ... ?>` sobre
+> `HtmlService.createTemplateFromFile`) para lo que el servidor conoce
+> al servir la página (navegación activa, URL base, correo
+> autenticado), y JavaScript de cliente puro sobre arreglos de datos de
+> ejemplo para el contenido de cada pantalla (sin `google.script.run`
+> todavía, porque no hay funciones de servidor reales que leer/escribir
+> Sheets desde esta tarjeta); (2) `incluir()` se extendió de forma
+> aditiva con un segundo parámetro opcional para evaluar parciales con
+> scriptlets propios (usado por el nuevo `Navegacion.html`, la barra
+> lateral compartida por las 6 pantallas — reemplaza la pantalla "00 —
+> Acceso e inicio" del mockup, que no aplica como página aparte porque
+> Apps Script ya resuelve el acceso vía `Session.getActiveUser()` +
+> `CORREOS_AUTORIZADOS`, F5.1); (3) F5.3 fusiona Piezas + Políticas +
+> FAQ en una sola pantalla, con los nombres de columna reales de §3.2
+> (el mockup de palitos usaba nombres ilustrativos que no existen como
+> columna, p. ej. `tarifa_diaria`/`reglas_convivencia`, corregidos al
+> construir la pantalla); (4) el panel "Gasto LLM por modelo" —
+> presente en el mockup de palitos pero ausente del mockup visual
+> importado — se agregó explícitamente en el Dashboard porque alimenta
+> la decisión de F2.8. Todas las pantallas usan datos de ejemplo
+> estáticos; no hay integración real con Sheets/Calendar/Gmail/WhatsApp
+> en esta tarjeta (`app/google_service.py` es el backend Python del bot
+> de WhatsApp, Fase 2, y no es reusable directamente desde Apps
+> Script/JS) — el detalle de qué falta para conectar cada módulo a
+> datos reales queda en `webapp/README.md` ("Qué falta para pasar de
+> 'mockup con datos de ejemplo' a pantallas conectadas").
+>
+> **Nota de implementación (F5.8, backend real Piezas/Políticas/FAQ)**:
+> dos archivos `.gs` nuevos en `webapp/`. `Auditoria.gs` implementa el
+> log de auditoría base que exige la sección "Acceso y permisos" de
+> este §6.7 ("quién, qué, cuándo") en una hoja nueva `Auditoria`
+> (`fecha | usuario | accion | detalle`), creada de forma perezosa por
+> `hojaAuditoria_()` si `scripts/setup_sheets.py` todavía no la
+> provisionó (se agregó también a `scripts/esquema_sheets.py` para que
+> quede documentada como parte del modelo de datos); toda escritura real
+> del proyecto pasa por `registrarAuditoria_()`, reutilizable por
+> F5.9-F5.12. `Auditoria.gs` también define `requerirAcceso_()`: un
+> hallazgo de esta tarjeta es que `verificarAcceso_()` (F5.1) solo
+> protegía `doGet` — pero `google.script.run` expone funciones globales
+> del proyecto directamente al cliente sin volver a pasar por `doGet`,
+> así que cada función de servidor sensible debe verificar acceso por sí
+> misma (fail-closed, mismo criterio ya usado en F5.1); las 10 funciones
+> de `PiezasServidor.gs` la invocan como primera línea.
+>
+> `PiezasServidor.gs` reemplaza los arreglos `*_EJEMPLO` de
+> `Piezas.html` con `obtenerPiezas`/`guardarPieza`/`crearPieza`/
+> `marcarPiezaInactiva`/`obtenerPoliticas`/`guardarPoliticas`/
+> `obtenerFAQ`/`agregarPreguntaFAQ`, todas invocadas desde el cliente
+> vía `google.script.run`. Reglas de integridad de esta sección
+> aplicadas en el servidor (no solo en el cliente, que es más fácil de
+> saltarse): `id_calendario` nunca se acepta como campo editable aunque
+> el cliente lo envíe; `marcarPiezaInactiva` recalcula
+> `reservasVigentes` contra la hoja `Reservas` en el propio servidor
+> antes de escribir (lee solo lo mínimo — `id_pieza`/`estado`/
+> `fecha_fin` — para ese chequeo, no expone `Reservas` completa, eso es
+> F5.9) y lanza si hay una `prereserva`/`confirmada` con `fecha_fin`
+> futura o no interpretable (caso borde: fecha no parseable se trata
+> como vigente, por seguridad ante falsos negativos); `crearPieza`
+> rechaza un `id_pieza` duplicado; `guardarPieza`/`guardarPoliticas`
+> preservan cualquier columna/campo no editable desde esta pantalla
+> (nunca sobrescriben con vacío lo que no se mostró en el formulario).
+>
+> **Caso borde no cubierto por el diseño original, descubierto al
+> implementar `marcarPiezaInactiva`**: el esquema de `Piezas.estado`
+> (`scripts/esquema_sheets.py`, F1.1) solo declaraba `activa`/
+> `mantencion` como valores válidos del desplegable, pero la regla de
+> integridad "Marcar inactiva en vez de borrar" de este mismo §6.7 exige
+> un tercer estado `inactiva` que nunca se agregó al esquema original.
+> Se corrigió `scripts/esquema_sheets.py` para incluir `inactiva` en la
+> validación de `Piezas.estado` (con pruebas actualizadas en
+> `tests/test_esquema_sheets.py`/`tests/test_setup_sheets.py`); si el
+> spreadsheet real ya fue provisionado antes de esta tarjeta, el
+> desplegable de la hoja no tendrá `inactiva` hasta que el PO vuelva a
+> ejecutar `setup_sheets.py` (idempotente, no destruye datos existentes)
+> — la escritura desde la Web App funciona igual mientras tanto (Apps
+> Script no rechaza un `setValue()` fuera del desplegable), solo el
+> desplegable visual de Sheets quedaría desactualizado hasta el re-run.
+>
+> Validado localmente (sin sesión de Apps Script real, mismo criterio ya
+> usado en F5.1/F5.3-F5.7): balance de etiquetas HTML de `Piezas.html`
+> con `html.parser` (0 errores); `node --check` sobre el contenido de
+> `Auditoria.gs`, `PiezasServidor.gs` y el `<script>` cliente de
+> `Piezas.html` (los tres son sintácticamente JS válido — Apps Script
+> corre sobre V8 — aunque `node --check` no valida las APIs específicas
+> de Apps Script como `SpreadsheetApp`/`Session`, que no tienen
+> intérprete disponible fuera de ese runtime); 168/168 pruebas
+> automatizadas de Python siguen pasando (`pytest tests/ -q`), incluidas
+> las 2 actualizadas por el cambio de esquema. **No se validó en vivo**
+> dentro de Apps Script (no hay `clasp push` ni sesión de navegador
+> interactiva disponible en este entorno) — queda pendiente del PO, ver
+> `webapp/README.md`.
+
+> **Nota de implementación (F5.9, backend real Reservas)**: nuevo
+> `webapp/ReservasServidor.gs`, mismo patrón que `PiezasServidor.gs`
+> (F5.8): `requerirAcceso_()` en cada función expuesta, escrituras
+> auditadas con `registrarAuditoria_()`. `obtenerReservas()` reemplaza
+> `RESERVAS_EJEMPLO` de `Reservas.html`; `confirmarReserva(idReserva)`
+> es el equivalente humano de la tool `confirmar_prereserva` (§6.1):
+> valida que el estado actual sea `prereserva`, cambia `estado =
+> confirmada` en `Reservas` y renombra el evento de Calendar a `RESERVA
+> - {nombre} - {canal}` (misma convención de §3.3 punto 3);
+> `rechazarReserva(idReserva, motivo)` cambia `estado = cancelada`
+> (nunca borra la fila — regla "cancelar, no borrar" de este §6.7) y
+> **sí** elimina el evento de Calendar correspondiente, a diferencia de
+> la fila de Sheets: una prereserva rechazada nunca fue una ocupación
+> real, así que conservar el evento bloquearía esas fechas sin motivo de
+> negocio (decisión de esta tarjeta, no estaba explícita en el diseño
+> original).
+>
+> **Caso borde no cubierto por el diseño original, descubierto al
+> implementar la conexión con Calendar**: el modelo de datos de
+> `Reservas` (§3.2) **no tiene una columna que enlace cada fila con el
+> ID de su evento de Google Calendar** — `crear_prereserva`
+> (`app/google_service.py`, F2.4) crea el evento y devuelve su `id` en
+> memoria (para `notificar_callback`), pero nunca lo persiste en la
+> hoja. Por lo tanto `ReservasServidor.gs` no puede ubicar el evento
+> exacto por ID; en su lugar, `buscarEventoPrereserva_()` hace
+> *coincidencia por mejor esfuerzo*: busca, dentro del calendario de la
+> pieza, un evento cuyo título empiece con `PRERESERVA - ` (convención
+> de §3.3 punto 3) y cuyas fechas de inicio/fin coincidan exactamente
+> con `fecha_inicio`/`fecha_fin` de la fila. Si no aparece ninguna
+> coincidencia (p. ej. el evento se editó/borró manualmente en
+> Calendar), la operación de Sheets igual se completa y la Web App
+> muestra un aviso para revisión manual — no bloquea la decisión humana
+> de negocio. **Recomendación técnica para una tarjeta futura** (no
+> ejecutada aquí porque tocaría `app/google_service.py`, fuera del
+> alcance de F5.9): agregar una columna `id_evento_calendar` a
+> `Reservas` y que `crear_prereserva` la escriba, para que esta búsqueda
+> deje de ser heurística.
+>
+> Fuera de alcance de esta tarjeta, con `TODO(F2.1/F2.2)` explícito en
+> `ReservasServidor.gs` (mismo patrón `notificar_callback` de
+> F2.4/F2.5/F2.7): el envío por WhatsApp al huésped de la confirmación
+> **con la dirección exacta** (§6.1, punto 2 de `confirmar_prereserva`)
+> — depende del webhook/envío de mensajes (F2.2), bloqueado a su vez por
+> F2.1 (cuenta Meta for Developers), ambas responsabilidad del PO.
+>
+> Validado con el mismo criterio que F5.8 (sin sesión de Apps Script
+> real): balance de etiquetas HTML de `Reservas.html` con `html.parser`
+> (0 errores); `node --check` sobre `ReservasServidor.gs` y el
+> `<script>` cliente de `Reservas.html` (ambos sintácticamente JS
+> válido); 170/170 pruebas automatizadas de Python siguen pasando
+> (`pytest tests/ -q`, sin cambios de esquema en esta tarjeta). **No se
+> validó en vivo** dentro de Apps Script — queda pendiente del PO, ver
+> `webapp/README.md`.
+
+> **Nota de implementación (F5.16.b, backend real Alojamientos
+> Mensuales — equivalente a F5.10 del backlog original)**: nuevo
+> `webapp/AlojamientosMensualesServidor.gs`, mismo patrón de
+> `requerirAcceso_()`/`registrarAuditoria_()` de F5.8/F5.9.
+>
+> **Decisión de diseño no cubierta por el modelo de datos original**: el
+> §3.2 de este documento no define una hoja "Alojamientos" separada — un
+> contrato mensual es, en el modelo real, una fila de `Reservas` de
+> larga duración (`estado = confirmada`). Tampoco había una forma
+> confiable de distinguir "diario" de "mensual" al leer la hoja: el
+> parámetro `modalidad` de `crear_prereserva` (§4.3) solo se usaba en
+> memoria dentro de `app/google_service.py` (F2.4) para elegir la
+> tarifa, nunca se persistía en la fila. Se resolvió así:
+>
+> 1. Se agregó la columna `modalidad` (`diario`/`mensual`) a `Reservas`
+>    en `scripts/esquema_sheets.py` — aditiva/retrocompatible, mismo
+>    criterio que F5.8 agregó `inactiva` a `Piezas.estado`. Las filas
+>    que crea el agente de WhatsApp (F2.4, ya Hecho) siguen sin
+>    escribirla, porque modificar `app/google_service.py` es Fase 2 y
+>    queda fuera del alcance de esta tarjeta de Fase 5. **Recomendación
+>    técnica para una tarjeta futura de Fase 2**: que `crear_prereserva`
+>    escriba `modalidad` directamente en la fila.
+> 2. Mientras tanto, `esContratoMensual_()` en el nuevo `.gs` aplica un
+>    heurístico de respaldo (duración `fecha_inicio`→`fecha_fin` &ge; 25
+>    días) para las filas que no traigan `modalidad` informada. Caso
+>    borde conocido: un contrato mensual recién iniciado (menos de 25
+>    días hasta `fecha_fin`) creado por el agente antes de que exista la
+>    tarjeta del punto 1 no aparecería en esta pantalla hasta
+>    reconciliarse a mano.
+> 3. Se agregó la hoja nueva `Recibos` (§3.2 implícito, declarada en
+>    `scripts/esquema_sheets.py`) para el folio correlativo **persistido
+>    en Sheets** (no en memoria del cliente, requisito explícito de la
+>    historia) y la trazabilidad de dos estados sucesivos `generado` →
+>    `enviado` → `confirmado`. Se crea de forma perezosa (lazy) en su
+>    primer uso, mismo patrón que `Auditoria` (F5.8).
+>
+> `crearContratoMensual` (alta de contrato, ejecutada por un humano que
+> ya acordó el contrato fuera del flujo de aprobación de prereservas)
+> escribe la fila directamente en `estado = confirmada` **y bloquea las
+> fechas en el calendario de la pieza** (evento `RESERVA - {inquilino} -
+> {canal}`, convención de §3.3 punto 3) — de lo contrario
+> `consultar_disponibilidad` (§4.3, punto 1) seguiría ofreciendo esas
+> fechas por WhatsApp. `registrarPago` valida en el servidor (nunca solo
+> en el cliente) que `pagado_hasta` solo avance. `enviarReciboCorreo` usa
+> `GmailApp` real; el envío por WhatsApp y la confirmación automática del
+> recibo por link único quedan fuera de alcance (dependen de F2.1/F2.2);
+> `marcarReciboConfirmado` deja ese cierre como acción manual explícita
+> del dueño mientras tanto. Multas separadas de recibos e histórico
+> combinado quedan para F5.16.c.
+>
+> Validado con el mismo criterio que F5.8/F5.9: balance de etiquetas
+> HTML de `AlojamientosMensuales.html` con `html.parser` (0 errores);
+> `node --check` sobre `AlojamientosMensualesServidor.gs` y el
+> `<script>` cliente (ambos sintácticamente JS válido); 170/170 pruebas
+> automatizadas de Python siguen pasando (`pytest tests/ -q`) — el
+> cambio de esquema es puramente aditivo, no requirió tocar pruebas
+> existentes. **No se validó en vivo** dentro de Apps Script — queda
+> pendiente del PO, ver `webapp/README.md`.
 
 ---
 

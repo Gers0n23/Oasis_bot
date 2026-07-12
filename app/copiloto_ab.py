@@ -46,14 +46,17 @@ punto de extensión inyectable: por defecto registra la comparación con
 callback que arme y envíe el mensaje real de WhatsApp al admin en vez de
 (o además de) loguear.
 
-TODO(Metricas_Modelos): la hoja `Metricas_Modelos` (§3.2:
-`fecha | telefono | modelo_usado | latencia_segundos | tokens_entrada |
-tokens_salida | costo_usd | notas`) todavía no tiene un método de escritura
-en `GoogleService` (fuera de alcance de F2.4/F2.8) -- `ComparacionCopilotoAB`
-ya trae todos los campos necesarios para esa fila, así que conectar la
-escritura real es trivial cuando se agregue `GoogleService.registrar_metrica_
-modelo(...)` en una tarjeta posterior (probablemente F2.9/F2.10, o
-explícita si el PO lo pide antes).
+Metricas_Modelos (F2.11, cierra el TODO que dejó esta tarjeta): `GoogleService.
+registrar_metrica_modelo(...)` (`app/google_service.py`) ya existe. Este
+módulo agrega `registrar_metricas_en_sheets()` (escribe una fila por cada
+`RespuestaComparativa` de una `ComparacionCopilotoAB`) y
+`notificar_con_metricas()` (compone esa escritura con cualquier
+`notificar_callback`, por defecto `notificar_por_log`), para que quien
+construya `ModoCopilotoAB` pueda optar por persistir la telemetría real sin
+tocar la clase. NO se activa por defecto en `ModoCopilotoAB` (que sigue
+usando `notificar_por_log` solo) para no introducir escrituras a Sheets en
+el comportamiento ya probado de F2.8 -- queda como wiring explícito para
+quien conecte el flujo real (F2.2).
 """
 
 from __future__ import annotations
@@ -161,6 +164,53 @@ def notificar_por_log(comparacion: ComparacionCopilotoAB) -> None:
     administrador (§4.5) mientras F2.2 (webhook/envío de WhatsApp Cloud
     API) siga en Backlog -- ver `TODO(F2.2)` en el docstring del módulo."""
     logger.info(comparacion.resumen_texto())
+
+
+# ---------------------------------------------------------------------------
+# Persistencia en Metricas_Modelos (F2.11)
+# ---------------------------------------------------------------------------
+def registrar_metricas_en_sheets(
+    google_service: GoogleService, comparacion: ComparacionCopilotoAB
+) -> None:
+    """Escribe una fila en `Metricas_Modelos` por cada una de las 3
+    `RespuestaComparativa` de `comparacion`, vía `GoogleService.
+    registrar_metrica_modelo` (F2.11). Las respuestas con `error` (fallo de
+    ese proveedor específico, ver `RespuestaComparativa.error`) también se
+    registran -- con `modelo_usado` vacío y el error en `notas` -- para no
+    perder evidencia de que ese modelo falló en esa comparación."""
+    for respuesta in comparacion.respuestas:
+        notas = f"modo=copiloto_ab clave={respuesta.clave_modelo}"
+        if respuesta.error:
+            notas += f" error={respuesta.error}"
+        google_service.registrar_metrica_modelo(
+            fecha=comparacion.fecha,
+            telefono=comparacion.telefono,
+            modelo_usado=respuesta.modelo,
+            latencia_segundos=respuesta.latencia_segundos,
+            tokens_entrada=respuesta.tokens_entrada,
+            tokens_salida=respuesta.tokens_salida,
+            costo_usd=respuesta.costo_usd,
+            notas=notas,
+        )
+
+
+def notificar_con_metricas(
+    google_service: GoogleService,
+    notificar_callback: Callable[[ComparacionCopilotoAB], None] = notificar_por_log,
+) -> Callable[[ComparacionCopilotoAB], None]:
+    """Compone `registrar_metricas_en_sheets` con cualquier
+    `notificar_callback` (por defecto, el de logging). Uso:
+    `ModoCopilotoAB(agentes, notificar_callback=notificar_con_metricas(google_service))`
+    -- así se persiste la telemetría real en `Metricas_Modelos` ADEMÁS de lo
+    que ya hacía `notificar_callback`, sin tener que tocar `ModoCopilotoAB`
+    ni cambiar su comportamiento por defecto (que sigue siendo
+    `notificar_por_log` a secas, F2.8)."""
+
+    def _notificar(comparacion: ComparacionCopilotoAB) -> None:
+        registrar_metricas_en_sheets(google_service, comparacion)
+        notificar_callback(comparacion)
+
+    return _notificar
 
 
 # ---------------------------------------------------------------------------

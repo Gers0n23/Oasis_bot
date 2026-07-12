@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <?!= incluir('Estilos'); ?>
+    <style>
+      /*
+        Pantalla de acceso no autorizado — equivalente funcional de la
+        pantalla "00 — Acceso e inicio" del mockup de referencia. No es
+        una pantalla de login real: Apps Script ya resuelve el inicio de
+        sesión con Google ANTES de llamar a doGet() (ver Codigo.gs), así
+        que esta página solo se muestra cuando la cuenta ya autenticada
+        NO está en CORREOS_AUTORIZADOS. Por eso no lleva botón "Ingresar
+        con Google" (ya se ingresó) sino un enlace para cambiar de cuenta.
+      */
+      .oasis-acceso {
+        min-height: 100vh;
+        display: flex;
+        align-items: stretch;
+        background: var(--color-superficie);
+      }
+      .oasis-acceso__panel {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: var(--espacio-6);
+      }
+      .oasis-acceso__tarjeta {
+        width: 100%;
+        max-width: 420px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: var(--espacio-4);
+        padding: var(--espacio-8) var(--espacio-6);
+        border: 1px solid var(--color-borde);
+        border-radius: var(--radio-lg);
+        box-shadow: var(--sombra-lg);
+        text-align: center;
+      }
+      .oasis-acceso__icono {
+        width: 56px;
+        height: 56px;
+        border-radius: var(--radio-lg);
+        background: var(--color-acento);
+        color: #fff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .oasis-acceso__marca { font-size: var(--texto-xl); font-weight: var(--peso-negrita); }
+      .oasis-acceso__sub { font-size: var(--texto-sm); color: var(--color-texto-secundario); margin-top: -8px; }
+      .oasis-acceso__mensaje { font-size: var(--texto-sm); color: var(--color-texto-principal); margin: 0; }
+      .oasis-acceso__correo { font-family: var(--fuente-mono); font-size: var(--texto-xs); color: var(--color-texto-tenue); }
+      .oasis-acceso__lateral {
+        width: 34%;
+        flex-shrink: 0;
+        position: relative;
+        overflow: hidden;
+        background: repeating-linear-gradient(90deg, #5C3826 0px, var(--color-marca-cafe) 9px, #79492F 9px, var(--color-marca-cafe) 18px);
+      }
+      .oasis-acceso__lateral::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(180deg, rgba(255,255,255,0.10) 0%, rgba(0,0,0,0.05) 45%, rgba(0,0,0,0.35) 100%);
+      }
+      @media (max-width: 860px) {
+        .oasis-acceso__lateral { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Servida por Codigo.gs cuando verificarAcceso_() devuelve null: la
+      cuenta Google ya autenticada por Apps Script no está en
+      CORREOS_AUTORIZADOS. `correoActivo` aquí es el correo real de esa
+      cuenta (Session.getActiveUser().getEmail()), no un ejemplo.
+    -->
+    <div class="oasis-acceso">
+      <div class="oasis-acceso__panel">
+        <div class="oasis-acceso__tarjeta">
+          <div class="oasis-acceso__icono"><i data-lucide="leaf" style="width:28px;height:28px;"></i></div>
+          <div>
+            <div class="oasis-acceso__marca">El Oasis</div>
+            <div class="oasis-acceso__sub">Gestión de alojamiento — Puente Alto</div>
+          </div>
+          <p class="oasis-acceso__mensaje">
+            Acceso restringido a las cuentas Google de los dueños del negocio.
+            La cuenta con la que iniciaste sesión no está autorizada:
+          </p>
+          <div class="oasis-acceso__correo"><?= correoActivo || '(no se pudo determinar la cuenta)' ?></div>
+          <a class="oasis-boton oasis-boton--secundario" href="https://accounts.google.com/AccountChooser?continue=<?= encodeURIComponent(urlBase) ?>" target="_top">
+            Cambiar de cuenta Google
+          </a>
+        </div>
+      </div>
+      <div class="oasis-acceso__lateral"></div>
+    </div>
+  </body>
+</html>
