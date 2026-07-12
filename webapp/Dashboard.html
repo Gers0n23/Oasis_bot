@@ -17,18 +17,23 @@
       principal" del mockup 00 — aquí resuelto por la navegación lateral
       compartida, ver Navegacion.html).
 
-      Panel "Gasto LLM por modelo": presente en el mockup de palitos
-      (Docs/mockups_f5_palitos.md, pantalla 05, nota 2) pero AUSENTE del
-      mockup visual importado — se agrega aquí explícitamente porque
-      alimenta la decisión de F2.8 (Modo Copiloto A/B: qué modelo usar en
-      producción). Los datos son de EJEMPLO: `GoogleService` todavía no
-      tiene el método para escribir en Metricas_Modelos (pendiente
-      señalado en el tablero, tarjeta posterior a F2.8/F2.9) — cuando
-      exista, esta tabla se conecta a esa hoja real.
-
-      DATOS DE EJEMPLO ESTÁTICOS en el resto de la pantalla también
-      (misma nota que las pantallas anteriores) — mismos valores usados
-      en el mockup de referencia.
+      F5.12 — Backend real. Ref.: Docs/desarrollo_tecnico.md §6.7
+      (módulo 5) y §6.2 (fórmulas del reporte financiero/ocupación).
+      Ya NO hay datos de EJEMPLO estáticos: toda la pantalla se pinta a
+      partir de `google.script.run.obtenerResumenDashboard()`
+      (`webapp/DashboardServidor.gs`), que agrega KPIs financieros y de
+      ocupación sobre `Reservas`/`Piezas` reales, reutiliza el cálculo
+      de contratos mensuales de `AlojamientosMensualesServidor.gs` para
+      "Próximos vencimientos" y lee `Metricas_Modelos` para el panel
+      "Gasto LLM por modelo" (esquema exacto de columnas replicado de
+      `app/google_service.py`, F2.11). El panel de gasto LLM estaba
+      marcado en el tablero como bloqueado hasta que F2.11 escribiera
+      esa hoja — F2.11 ya está Hecho, así que esta misma tarjeta lo
+      conecta con datos reales en vez de dejarlo pendiente. Decisiones
+      de cálculo (periodo = mes en curso, atribución de ingresos por
+      `fecha_inicio`, ocupación por solape de noches, hoja `Gastos`
+      opcional mientras F4.3 no exista) documentadas en el encabezado de
+      `DashboardServidor.gs` y en técnico §6.7.
 
       F5.13 — fix de grillas responsive (feedback de UI/UX del PO, ver
       Docs/TABLERO.md): (1) las 4 tarjetas KPI ganan `.oasis-card--kpi`
@@ -56,33 +61,37 @@
         <div class="oasis-topbar">
           <span class="oasis-topbar__titulo">Panel general</span>
           <span class="oasis-topbar__subtitulo">Resumen ejecutivo</span>
-          <span class="oasis-topbar__extra oasis-badge oasis-badge--neutro">Julio 2026</span>
+          <span class="oasis-topbar__extra oasis-badge oasis-badge--neutro" id="badge-periodo">—</span>
         </div>
         <div class="oasis-main__contenido">
+
+        <div id="alerta-dashboard"></div>
+
+        <div class="oasis-spinner-contenedor">
 
         <div class="oasis-grid oasis-grid--4">
           <div class="oasis-card oasis-card--kpi">
             <div class="oasis-kpi__etiqueta">Ocupación</div>
-            <div class="oasis-kpi__valor">78%</div>
+            <div class="oasis-kpi__valor" id="kpi-ocupacion">—</div>
           </div>
           <div class="oasis-card oasis-card--kpi">
             <div class="oasis-kpi__etiqueta">Ingresos netos</div>
-            <div class="oasis-kpi__valor">$1.240.000</div>
+            <div class="oasis-kpi__valor" id="kpi-ingresos-netos">—</div>
           </div>
           <div class="oasis-card oasis-card--kpi">
             <div class="oasis-kpi__etiqueta">Gastos</div>
-            <div class="oasis-kpi__valor">$180.000</div>
+            <div class="oasis-kpi__valor" id="kpi-gastos">—</div>
           </div>
           <div class="oasis-card oasis-card--kpi oasis-card--acento">
             <div class="oasis-kpi__etiqueta">Neto</div>
-            <div class="oasis-kpi__valor">$1.060.000</div>
+            <div class="oasis-kpi__valor" id="kpi-neto">—</div>
           </div>
         </div>
 
-        <div class="oasis-card oasis-card--destacada oasis-mt-4">
+        <div class="oasis-card oasis-card--destacada oasis-mt-4" id="tarjeta-por-confirmar" style="display:none;">
           <div style="flex:1;">
-            <div style="font-weight: var(--peso-semi);">3 reservas por confirmar</div>
-            <div class="oasis-texto-secundario" style="font-size: var(--texto-sm);">M. Rojas (P1), Booking #4471 (P2), J. Peña (P1) esperan tu confirmación.</div>
+            <div style="font-weight: var(--peso-semi);" id="por-confirmar-titulo"></div>
+            <div class="oasis-texto-secundario" style="font-size: var(--texto-sm);" id="por-confirmar-detalle"></div>
           </div>
           <a class="oasis-boton oasis-boton--primario" href="<?= urlBase ?>?pagina=reservas" target="_top">Ir a bandeja &rarr;</a>
         </div>
@@ -90,22 +99,16 @@
         <div class="oasis-grid oasis-grid--ingresos-vencimientos oasis-mt-4">
           <div class="oasis-card">
             <h3>Ingresos netos por pieza / canal</h3>
-            <div class="oasis-barras">
-              <div class="oasis-barras__col"><div class="oasis-barras__valor" style="height:38%;"></div><div class="oasis-barras__etiqueta">P1 · air</div></div>
-              <div class="oasis-barras__col"><div class="oasis-barras__valor" style="height:32%;"></div><div class="oasis-barras__etiqueta">P1 · dir</div></div>
-              <div class="oasis-barras__col"><div class="oasis-barras__valor oasis-barras__valor--destacado" style="height:78%;"></div><div class="oasis-barras__etiqueta">P2 · men</div></div>
-              <div class="oasis-barras__col"><div class="oasis-barras__valor" style="height:24%;"></div><div class="oasis-barras__etiqueta">P3 · boo</div></div>
+            <p class="oasis-texto-tenue" style="margin-top:-8px;">Mes en curso — reservas confirmada/finalizada de <code>Reservas</code>.</p>
+            <div class="oasis-barras" id="barras-ingresos">
+              <!-- pintado por JS: pintarBarrasIngresos() -->
             </div>
           </div>
 
           <div class="oasis-card">
             <h3>Próximos vencimientos</h3>
-            <div class="oasis-flex" style="justify-content:space-between; background: var(--color-advertencia-suave); border-radius: var(--radio-md); padding: var(--espacio-3);">
-              <div>
-                <div style="font-weight: var(--peso-semi);">J. Peña · Pieza sur</div>
-                <div class="oasis-texto-secundario" style="font-size: var(--texto-xs);">pagado hasta 31-jul-2026</div>
-              </div>
-              <span class="oasis-badge oasis-badge--advertencia">vence en 4 d.</span>
+            <div id="lista-vencimientos">
+              <!-- pintado por JS: pintarVencimientos() -->
             </div>
           </div>
         </div>
@@ -113,35 +116,175 @@
         <div class="oasis-card oasis-mt-4">
           <h3>Gasto LLM por modelo</h3>
           <p class="oasis-texto-tenue" style="margin-top:-8px;">
-            Alimenta la decisión de F2.8 (Modo Copiloto A/B) — datos de <code>Metricas_Modelos</code>
-            (técnico §3.2). Presente en el mockup de palitos, agregado explícitamente aquí porque el
-            mockup visual no lo incluía.
+            Alimenta la decisión de F2.8 (Modo Copiloto A/B) — datos reales de <code>Metricas_Modelos</code>
+            (técnico §3.2), acumulado histórico completo.
           </p>
           <table class="oasis-tabla">
             <thead>
-              <tr><th>Modelo</th><th>Costo acumulado (USD)</th><th>Latencia media</th></tr>
+              <tr><th>Modelo</th><th>Costo acumulado (USD)</th><th>Latencia media</th><th>Invocaciones</th></tr>
             </thead>
-            <tbody>
-              <tr>
-                <td>Claude Haiku 4.5</td>
-                <td class="oasis-mono">$1,80</td>
-                <td class="oasis-mono">1,4 s</td>
-              </tr>
-              <tr>
-                <td>DeepSeek-V3</td>
-                <td class="oasis-mono">$0,90</td>
-                <td class="oasis-mono">2,1 s</td>
-              </tr>
-              <tr>
-                <td>Claude Sonnet 5 (respaldo/reversión automática)</td>
-                <td class="oasis-mono">$0,00</td>
-                <td class="oasis-mono">—</td>
-              </tr>
+            <tbody id="tabla-gasto-llm">
+              <!-- pintado por JS: pintarGastoLlm() -->
             </tbody>
           </table>
+        </div>
+
+        </div>
+        <div class="oasis-spinner-overlay" id="spinner-dashboard">
+          <div class="oasis-spinner"></div>
         </div>
         </div>
       </main>
     </div>
+
+    <script>
+      // ---------------------------------------------------------------
+      // F5.12 — Backend real. Toda la pantalla se pinta desde la
+      // respuesta única de google.script.run.obtenerResumenDashboard()
+      // (webapp/DashboardServidor.gs). No quedan datos de EJEMPLO.
+      // ---------------------------------------------------------------
+
+      function mostrarErrorDashboard(mensaje) {
+        var caja = document.getElementById('alerta-dashboard');
+        caja.innerHTML = '<div class="oasis-alerta oasis-alerta--error">' + mensaje + '</div>';
+      }
+
+      function ocultarSpinnerDashboard() {
+        document.getElementById('spinner-dashboard').classList.add('oasis-spinner-overlay--oculto');
+      }
+
+      function formatearCLP(numero) {
+        var valor = Math.round(numero || 0);
+        var signo = valor < 0 ? '-' : '';
+        var texto = Math.abs(valor).toString();
+        var partes = [];
+        while (texto.length > 3) {
+          partes.unshift(texto.slice(-3));
+          texto = texto.slice(0, -3);
+        }
+        partes.unshift(texto);
+        return signo + '$' + partes.join('.');
+      }
+
+      function formatearUSD(numero) {
+        return '$' + (Math.round((numero || 0) * 100) / 100).toFixed(2).replace('.', ',');
+      }
+
+      function formatearSegundos(numero) {
+        return (Math.round((numero || 0) * 10) / 10).toFixed(1).replace('.', ',') + ' s';
+      }
+
+      function capitalizar(texto) {
+        if (!texto) return '';
+        return texto.charAt(0).toUpperCase() + texto.slice(1);
+      }
+
+      function pintarKpis(resumen) {
+        document.getElementById('badge-periodo').textContent = capitalizar(resumen.periodoEtiqueta);
+        document.getElementById('kpi-ocupacion').textContent = resumen.ocupacionPct + '%';
+        document.getElementById('kpi-ingresos-netos').textContent = formatearCLP(resumen.ingresosNetos);
+        document.getElementById('kpi-gastos').textContent = resumen.gastosDisponibles
+          ? formatearCLP(resumen.gastos)
+          : 'Sin datos';
+        var kpiNeto = document.getElementById('kpi-neto');
+        kpiNeto.innerHTML = '';
+        if (resumen.gastosDisponibles) {
+          kpiNeto.appendChild(document.createTextNode(formatearCLP(resumen.neto)));
+        } else {
+          kpiNeto.appendChild(document.createTextNode(formatearCLP(resumen.ingresosNetos)));
+          var nota = document.createElement('span');
+          nota.className = 'oasis-kpi__nota';
+          nota.textContent = 'sin gastos registrados';
+          kpiNeto.appendChild(nota);
+        }
+      }
+
+      function pintarPorConfirmar(resumen) {
+        var tarjeta = document.getElementById('tarjeta-por-confirmar');
+        var pendientes = resumen.prereservasPendientes || [];
+        if (pendientes.length === 0) {
+          tarjeta.style.display = 'none';
+          return;
+        }
+        tarjeta.style.display = '';
+        document.getElementById('por-confirmar-titulo').textContent =
+          pendientes.length + (pendientes.length === 1 ? ' reserva por confirmar' : ' reservas por confirmar');
+        document.getElementById('por-confirmar-detalle').textContent = pendientes.slice(0, 3).map(function (r) {
+          return (r.nombre_huesped || '(sin nombre)') + ' (' + r.id_pieza + ')';
+        }).join(', ') + (pendientes.length > 3 ? '…' : '');
+      }
+
+      function pintarBarrasIngresos(resumen) {
+        var contenedor = document.getElementById('barras-ingresos');
+        var items = resumen.ingresosPorPiezaCanal || [];
+        if (items.length === 0) {
+          contenedor.innerHTML = '<p class="oasis-texto-secundario">Sin reservas confirmadas/finalizadas este mes.</p>';
+          return;
+        }
+        contenedor.innerHTML = items.map(function (i) {
+          return '<div class="oasis-barras__col">' +
+            '<div class="oasis-barras__valor' + (i.destacado ? ' oasis-barras__valor--destacado' : '') + '" style="height:' + i.pctAltura + '%;" title="' + formatearCLP(i.valor) + '"></div>' +
+            '<div class="oasis-barras__etiqueta">' + i.etiqueta + '</div>' +
+          '</div>';
+        }).join('');
+      }
+
+      function pintarVencimientos(resumen) {
+        var contenedor = document.getElementById('lista-vencimientos');
+        var items = resumen.proximosVencimientos || [];
+        if (items.length === 0) {
+          contenedor.innerHTML = '<p class="oasis-texto-secundario">Sin contratos mensuales por vencer en los próximos días.</p>';
+          return;
+        }
+        contenedor.innerHTML = items.map(function (c) {
+          var etiquetaVencimiento = c.diasRestantes === null
+            ? 'sin pagado_hasta'
+            : (c.diasRestantes < 0 ? 'vencido hace ' + Math.abs(c.diasRestantes) + ' d.' : 'vence en ' + c.diasRestantes + ' d.');
+          return '<div class="oasis-flex" style="justify-content:space-between; background: var(--color-advertencia-suave); border-radius: var(--radio-md); padding: var(--espacio-3); margin-bottom: var(--espacio-2);">' +
+            '<div>' +
+              '<div style="font-weight: var(--peso-semi);">' + (c.inquilino || '(sin nombre)') + ' · ' + c.id_pieza + '</div>' +
+              '<div class="oasis-texto-secundario" style="font-size: var(--texto-xs);">pagado hasta ' + (c.pagado_hasta || '—') + '</div>' +
+            '</div>' +
+            '<span class="oasis-badge oasis-badge--advertencia">' + etiquetaVencimiento + '</span>' +
+          '</div>';
+        }).join('');
+      }
+
+      function pintarGastoLlm(resumen) {
+        var cuerpo = document.getElementById('tabla-gasto-llm');
+        var items = resumen.gastoLlmPorModelo || [];
+        if (items.length === 0) {
+          cuerpo.innerHTML = '<tr><td colspan="4">Sin datos todavía — Metricas_Modelos vacía o sin tráfico real registrado.</td></tr>';
+          return;
+        }
+        cuerpo.innerHTML = items.map(function (m) {
+          return '<tr>' +
+            '<td>' + m.modelo + '</td>' +
+            '<td class="oasis-mono">' + formatearUSD(m.costoUsd) + '</td>' +
+            '<td class="oasis-mono">' + formatearSegundos(m.latenciaMediaSegundos) + '</td>' +
+            '<td class="oasis-mono">' + m.cantidadInvocaciones + '</td>' +
+          '</tr>';
+        }).join('');
+      }
+
+      function cargarDashboard() {
+        google.script.run
+          .withSuccessHandler(function (resumen) {
+            pintarKpis(resumen);
+            pintarPorConfirmar(resumen);
+            pintarBarrasIngresos(resumen);
+            pintarVencimientos(resumen);
+            pintarGastoLlm(resumen);
+            ocultarSpinnerDashboard();
+          })
+          .withFailureHandler(function (error) {
+            mostrarErrorDashboard('No se pudo cargar el resumen del negocio: ' + (error && error.message ? error.message : error));
+            ocultarSpinnerDashboard();
+          })
+          .obtenerResumenDashboard();
+      }
+
+      cargarDashboard();
+    </script>
   </body>
 </html>

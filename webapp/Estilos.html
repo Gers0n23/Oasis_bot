@@ -594,8 +594,18 @@
      los `<div>` en el HTML: una sola columna apila en el mismo orden
      documental. */
   .oasis-grid--ingresos-vencimientos { grid-template-columns: 1.5fr 1fr; }
+  /* F5.14 — fila "Por confirmar" (1.6fr) + "Calendario" (1fr) de
+     Reservas: mismo problema que F5.13 detectó en la fila de Dashboard
+     — vivía como `style="grid-template-columns: 1.6fr 1fr;"` inline,
+     fuera de las clases `.oasis-grid--*` con breakpoint, así que nunca
+     se apilaba en mobile (la tabla de "Por confirmar" quedaba angosta
+     y con scroll horizontal junto al calendario). Se le da su propia
+     clase (proporción propia de esta pantalla, igual criterio que
+     `.oasis-grid--ingresos-vencimientos`) y se suma al breakpoint de
+     abajo; "Por confirmar" primero por orden de documento. */
+  .oasis-grid--reservas-calendario { grid-template-columns: 1.6fr 1fr; }
   @media (max-width: 900px) {
-    .oasis-grid--2, .oasis-grid--3, .oasis-grid--4, .oasis-grid--lista-ficha, .oasis-grid--ingresos-vencimientos { grid-template-columns: 1fr; }
+    .oasis-grid--2, .oasis-grid--3, .oasis-grid--4, .oasis-grid--lista-ficha, .oasis-grid--ingresos-vencimientos, .oasis-grid--reservas-calendario { grid-template-columns: 1fr; }
   }
 
   /* ---------------------------------------------------------------------
@@ -632,6 +642,10 @@
   /* Indicador tipo KPI (Dashboard) — etiqueta pequeña + valor grande. */
   .oasis-kpi__etiqueta { font-size: var(--texto-xs); font-weight: var(--peso-medio); color: var(--color-texto-secundario); text-transform: uppercase; letter-spacing: 0.05em; }
   .oasis-kpi__valor { font-size: var(--texto-2xl); font-weight: var(--peso-negrita); color: var(--color-texto-principal); margin-top: var(--espacio-1); font-family: var(--fuente-mono); }
+  /* Aclaración corta bajo el valor (ej. "(sin gastos)" en el KPI
+     "Neto" cuando F4.3/Gastos aún no existe) — a propósito más chica
+     y en fuente base, no mono, para no competir con el monto. */
+  .oasis-kpi__nota { display: block; font-size: var(--texto-xs); font-weight: var(--peso-medio); color: var(--color-texto-secundario); font-family: var(--fuente-base); margin-top: var(--espacio-1); }
   /* Corrección puntual (KPI "Neto" se seguía viendo "transparente"
      tras el fix anterior de contraste de texto): el problema real no
      era el texto, era el fondo -- --color-fondo-secundario (#ECE9E2)
@@ -680,7 +694,68 @@
   .oasis-calendario-mini { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
   .oasis-calendario-mini__cabecera { font-size: 9px; text-align: center; color: var(--color-texto-tenue); }
   .oasis-calendario-mini__dia { aspect-ratio: 1; border-radius: 5px; background: var(--color-borde); display: flex; align-items: center; justify-content: center; font-size: var(--texto-xs); color: var(--color-texto-secundario); }
-  .oasis-calendario-mini__dia--ocupado { background: var(--color-error); color: var(--color-texto-sobre-acento); }
+  .oasis-calendario-mini__dia--ocupado { background: var(--color-error); color: var(--color-texto-sobre-acento); cursor: pointer; }
+  /* F5.14 — día ocupado clickeable (abre el modal de detalle): mismo
+     fondo que --ocupado, con un feedback visual sutil al pasar el
+     mouse para que se note que es interactivo (no todos los días con
+     ese color lo son: el calendario general no lo era hasta ahora). */
+  .oasis-calendario-mini__dia--ocupado:hover { filter: brightness(0.92); }
+
+  /* ---------------------------------------------------------------------
+     Modal genérico (overlay + tarjeta centrada) — F5.14. Primer uso:
+     detalle de reserva(s) al hacer click en un día ocupado del
+     calendario visual de Reservas. Pensado como patrón reusable para
+     futuras pantallas (mismo lenguaje visual que `.oasis-card`: fondo
+     `--color-superficie`, radio `--radio-lg`, sombra `--sombra-sm`) en
+     vez de un componente ad-hoc de una sola pantalla.
+     --------------------------------------------------------------------- */
+  .oasis-modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    padding: var(--espacio-4);
+  }
+  .oasis-modal-overlay--oculto { display: none; }
+  .oasis-modal {
+    background: var(--color-superficie);
+    border-radius: var(--radio-lg);
+    box-shadow: var(--sombra-sm);
+    max-width: 480px;
+    width: 100%;
+    max-height: 85vh;
+    overflow-y: auto;
+  }
+  .oasis-modal__cabecera {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--espacio-4);
+    border-bottom: 1px solid var(--color-borde);
+  }
+  .oasis-modal__titulo { font-weight: var(--peso-semi); font-size: var(--texto-base); margin: 0; }
+  .oasis-modal__cerrar {
+    background: none;
+    border: none;
+    font-size: var(--texto-lg);
+    line-height: 1;
+    cursor: pointer;
+    color: var(--color-texto-secundario);
+    padding: var(--espacio-1) var(--espacio-2);
+  }
+  .oasis-modal__cerrar:hover { color: var(--color-texto-principal); }
+  .oasis-modal__cuerpo { padding: var(--espacio-4); }
+  .oasis-modal__item + .oasis-modal__item {
+    margin-top: var(--espacio-3);
+    padding-top: var(--espacio-3);
+    border-top: 1px solid var(--color-borde);
+  }
+  .oasis-modal__fila { display: flex; justify-content: space-between; gap: var(--espacio-3); font-size: var(--texto-sm); padding: 2px 0; }
+  .oasis-modal__etiqueta { color: var(--color-texto-secundario); }
+  .oasis-modal__valor { font-weight: var(--peso-medio); text-align: right; }
 
   /* ---------------------------------------------------------------------
      Navegación inferior para móvil (tab bar fija) y cabecera móvil
@@ -842,6 +917,59 @@
   .oasis-flex-gap-3 { gap: var(--espacio-3); }
   .oasis-texto-secundario { color: var(--color-texto-secundario); }
   .oasis-texto-tenue { color: var(--color-texto-tenue); }
+
+  /* ---------------------------------------------------------------------
+     F5.17 — fixes de grilla de la ficha de cliente (Clientes.html,
+     técnico §6.7, módulo 4). Bloque agregado al final del archivo
+     (aditivo) a propósito: otro agente trabaja en paralelo sobre F5.14
+     (Reservas.html), que también toca este mismo archivo — para
+     minimizar conflictos de edición concurrente no se reutiliza/edita el
+     selector del breakpoint compartido de la sección "Grid" de más
+     arriba (`.oasis-grid--2, ... { grid-template-columns: 1fr; }`), se
+     declara un `@media` propio solo para las clases nuevas de esta
+     tarjeta.
+     --------------------------------------------------------------------- */
+
+  /* Problema 1: "Historial de estadías" vs "Notas" en la ficha de
+     cliente vivía como `style="grid-template-columns: 1.4fr 1fr;"`
+     inline, fuera de las clases `.oasis-grid--*` con breakpoint — mismo
+     defecto que F5.13 (Dashboard) y F5.14 (Reservas) ya habían detectado
+     y corregido en sus propias filas: nunca se apilaba en mobile.
+     "Historial de estadías" primero por orden de documento. */
+  .oasis-grid--clientes-detalle { grid-template-columns: 1.4fr 1fr; }
+  @media (max-width: 900px) {
+    .oasis-grid--clientes-detalle { grid-template-columns: 1fr; }
+  }
+
+  /* Problemas 2 y 3: la fila de 4 KPI de la ficha de cliente ("Pieza
+     preferida", "Total gastado", "Estadías", "consentimiento_marketing")
+     no tenía `.oasis-card--kpi` (por eso "Pieza preferida", con un valor
+     corto tipo "P1", se veía más chica/menos prominente que las demás —
+     mismo defecto de tamaño de tarjeta KPI que F5.13 corrigió en el
+     Dashboard) y la fila siguiente ("Historial de estadías"/"Notas") no
+     tenía `.oasis-mt-4` (por eso quedaba pegada a la fila de KPI, sin
+     separación visual) — mismos dos ajustes que ya usa la fila de KPI del
+     Dashboard (`.oasis-card--kpi` + `.oasis-mt-4` en el bloque
+     siguiente), aplicados aquí en el HTML (`Clientes.html`), no hace
+     falta CSS nuevo para esto (`.oasis-card--kpi` y `.oasis-mt-4` ya
+     existen más arriba en este archivo).
+
+     Problema 4: la tarjeta KPI "consentimiento_marketing" usaba
+     incondicionalmente `.oasis-card--acento` (el mismo tono "positivo"
+     que el KPI "Neto" del Dashboard) sin importar si el valor real era
+     "Sí" o "No" — no es estrictamente un fallo de contraste WCAG (el
+     texto ya hereda los tokens de `.oasis-card--acento .oasis-kpi__*`
+     corregidos en F5.13), pero SÍ es un problema real de contraste
+     semántico: un "No" (cliente que NO dio su consentimiento) coloreado
+     igual que una cifra financiera positiva confunde el estado real, y
+     la columna "Mkt" de la tabla de clientes mostraba el mismo dato como
+     texto plano sin ninguna diferenciación visual entre "sí"/"no". Se
+     reemplaza por un badge explícito (`.oasis-badge--exito` para "sí",
+     `.oasis-badge--neutro` para "no" — mismos tokens ya verificados con
+     contraste AA que usa `badgeEtiqueta()` en esta misma pantalla) en
+     ambos lugares, y la tarjeta KPI de detalle deja de forzar
+     `.oasis-card--acento` siempre (solo se aplica cuando el valor real es
+     "sí" — ver `Clientes.html`). */
 </style>
 <script>
   window.addEventListener('DOMContentLoaded', function () {

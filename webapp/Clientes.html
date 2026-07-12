@@ -19,7 +19,21 @@
       "marketing" de Meta y el consentimiento de la Ley 21.719 (técnico
       §6.5) — nunca se dispara sola desde aquí.
 
-      DATOS DE EJEMPLO ESTÁTICOS (misma nota que las pantallas anteriores).
+      F5.17 — fixes de grilla (desalineación "Historial de estadías" vs
+      "Notas", separación con "Pieza preferida", KPI "Pieza preferida"
+      desalineada, "Consentimiento Marketing" sin contraste; ver
+      comentarios puntuales más abajo y en Estilos.html) + alta de notas
+      de cliente (webapp/ClientesServidor.gs, hoja `Clientes` adelantada
+      de F4.2 solo para esto — ver scripts/esquema_sheets.py).
+
+      F5.11 — backend real completo: la tabla, la ficha de detalle
+      (historial de estadías) y el panel de reactivación ya NO usan datos
+      de EJEMPLO -- se llenan con `google.script.run.obtenerClientes()`
+      (webapp/ClientesServidor.gs), que cruza `Clientes` con `Reservas`
+      por teléfono. Ver nota de cabecera de ese archivo para el porqué de
+      calcular num_estadias/total_gastado/fecha_ultima_estadia/
+      pieza_preferida a partir de `Reservas` en vez de leerlos directo de
+      `Clientes` (F4.2, que los mantendría al día, sigue en Backlog).
     -->
     <div class="oasis-app">
       <?!= incluir('Navegacion', {
@@ -37,6 +51,11 @@
 
         <div id="alerta-clientes"></div>
 
+        <!-- F5.11 -- spinner de carga mientras `obtenerClientes()`
+             resuelve (mismo patrón que Reservas.html/Dashboard.html:
+             `.oasis-spinner-contenedor` + overlay que se oculta al
+             terminar, éxito o error). -->
+        <div class="oasis-spinner-contenedor">
         <div id="vista-lista-clientes">
           <div class="oasis-card" style="padding:0;">
             <div style="padding: var(--espacio-3) var(--espacio-4); border-bottom: 1px solid var(--color-borde); font-weight: var(--peso-semi);">
@@ -57,6 +76,10 @@
             <button class="oasis-boton oasis-boton--primario oasis-mt-3" type="button" onclick="enviarAprobacion()">Enviar lista a aprobación de los dueños</button>
           </div>
         </div>
+          <div class="oasis-spinner-overlay" id="spinner-clientes">
+            <div class="oasis-spinner"></div>
+          </div>
+        </div>
 
         <div id="vista-detalle-cliente" style="display:none;">
           <div class="oasis-flex oasis-flex-gap-2 oasis-mb-3">
@@ -64,26 +87,43 @@
             <h3 id="cliente-titulo" style="margin:0;"></h3>
           </div>
 
+          <!-- F5.17: `.oasis-card--kpi` en las 4 tarjetas (fix "KPI 'Pieza
+               preferida' desalineada" -- mismo tamaño uniforme que ya usa
+               la fila de KPI del Dashboard, F5.13). La tarjeta de
+               consentimiento_marketing deja de forzar `.oasis-card--acento`
+               siempre (fix "sin contraste"): ese tono solo se aplica cuando
+               el valor real es "sí" (ver `abrirDetalleCliente` más abajo),
+               y su valor se pinta como badge, no como texto plano -- ver
+               nota de diseño en Estilos.html. -->
           <div class="oasis-grid oasis-grid--4">
-            <div class="oasis-card">
+            <div class="oasis-card oasis-card--kpi">
               <div class="oasis-kpi__etiqueta">Pieza preferida</div>
               <div class="oasis-kpi__valor" id="cliente-pieza-pref"></div>
             </div>
-            <div class="oasis-card">
+            <div class="oasis-card oasis-card--kpi">
               <div class="oasis-kpi__etiqueta">Total gastado</div>
               <div class="oasis-kpi__valor" id="cliente-total-gastado"></div>
             </div>
-            <div class="oasis-card">
+            <div class="oasis-card oasis-card--kpi">
               <div class="oasis-kpi__etiqueta">Estadías</div>
               <div class="oasis-kpi__valor" id="cliente-num-estadias"></div>
             </div>
-            <div class="oasis-card oasis-card--acento">
+            <div class="oasis-card oasis-card--kpi" id="cliente-mkt-tarjeta">
               <div class="oasis-kpi__etiqueta">consentimiento_marketing</div>
               <div class="oasis-kpi__valor" id="cliente-mkt"></div>
             </div>
           </div>
 
-          <div class="oasis-grid" style="grid-template-columns: 1.4fr 1fr;">
+          <!-- F5.17: `.oasis-mt-4` (fix "separación con 'Pieza preferida'" --
+               antes esta fila quedaba pegada a la de KPI, sin el mismo
+               espaciado que el Dashboard ya usa entre su fila de KPI y la
+               siguiente) + `.oasis-grid--clientes-detalle` en vez del
+               `style="grid-template-columns: 1.4fr 1fr;"` inline (fix
+               "desalineación 'Historial de estadías' vs 'Notas'": el
+               inline vivía fuera de las clases `.oasis-grid--*` con
+               breakpoint, mismo defecto que F5.13/F5.14 detectaron en
+               Dashboard/Reservas -- nunca se apilaba en mobile). -->
+          <div class="oasis-grid oasis-grid--clientes-detalle oasis-mt-4">
             <div class="oasis-card" style="padding:0;">
               <div style="padding: var(--espacio-3) var(--espacio-4); border-bottom: 1px solid var(--color-borde); font-weight: var(--peso-semi);">Historial de estadías</div>
               <table class="oasis-tabla">
@@ -91,9 +131,29 @@
                 <tbody id="cliente-estadias"></tbody>
               </table>
             </div>
-            <div class="oasis-card">
-              <h4>Notas</h4>
-              <div id="cliente-notas"></div>
+            <!-- F5.17: la tarjeta "Notas" pasa a usar el mismo patrón de
+                 cabecera (padding:0 + barra con borde inferior) que
+                 "Historial de estadías", para que ambas se lean como el
+                 mismo tipo de componente en vez de dos estilos distintos
+                 lado a lado (fix "desalineación"). El contenido (lista de
+                 notas + alta de nota nueva) queda en un contenedor propio
+                 con el padding que antes tenía la tarjeta completa. -->
+            <div class="oasis-card" style="padding:0;">
+              <div style="padding: var(--espacio-3) var(--espacio-4); border-bottom: 1px solid var(--color-borde); font-weight: var(--peso-semi);">Notas</div>
+              <div style="padding: var(--espacio-3) var(--espacio-4);">
+                <div id="cliente-notas"></div>
+
+                <!-- F5.17: alta de notas de cliente (única funcionalidad
+                     nueva real de esta tarjeta) -- persiste en la hoja
+                     `Clientes` vía `google.script.run.agregarNotaCliente`
+                     (webapp/ClientesServidor.gs). -->
+                <div class="oasis-campo oasis-mt-3">
+                  <label class="oasis-etiqueta" for="cliente-nota-texto">Agregar nota</label>
+                  <textarea class="oasis-textarea" id="cliente-nota-texto" rows="3" placeholder="Ej. Pidió cuna para su próxima visita."></textarea>
+                </div>
+                <button class="oasis-boton oasis-boton--primario" type="button" onclick="guardarNotaCliente()">Guardar nota</button>
+                <div id="cliente-nota-estado" class="oasis-texto-tenue oasis-mt-2" style="font-size: var(--texto-xs);"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -103,45 +163,59 @@
 
     <script>
       // ---------------------------------------------------------------
-      // Datos de EJEMPLO estáticos. Columnas == hoja Clientes real
-      // (técnico §3.2): telefono, nombre, fecha_ultima_estadia,
-      // num_estadias, pieza_preferida, etiqueta, consentimiento_marketing,
-      // total_gastado.
+      // F5.11 — Backend real. `CLIENTES` se llena con la respuesta de
+      // `google.script.run.obtenerClientes()` (webapp/ClientesServidor.gs),
+      // que ya cruza `Clientes` con `Reservas` por teléfono y calcula
+      // num_estadias/total_gastado/fecha_ultima_estadia/pieza_preferida/
+      // inactivaMeses en el servidor. No quedan arreglos `*_EJEMPLO`: la
+      // tabla, la ficha de detalle y el panel de reactivación pintan
+      // directo sobre esta lista. Columnas == hoja Clientes real (técnico
+      // §3.2): telefono, nombre, fecha_ultima_estadia, num_estadias,
+      // pieza_preferida, etiqueta, consentimiento_marketing, total_gastado.
       // ---------------------------------------------------------------
-      var CLIENTES_EJEMPLO = [
-        {
-          id: 'mrojas', nombre: 'M. Rojas', num_estadias: 4, fecha_ultima_estadia: '10-jun-2026',
-          pieza_preferida: 'P1', etiqueta: 'frecuente', consentimiento_marketing: true,
-          total_gastado: '$980.000',
-          estadias: [
-            { fechas: '14–17 jul 2026', pieza: 'P1', monto: '$75.000', canal: 'whatsapp' },
-            { fechas: '10–13 jun 2026', pieza: 'P1', monto: '$75.000', canal: 'directo' },
-            { fechas: '02–05 abr 2026', pieza: 'P1', monto: '$75.000', canal: 'whatsapp' },
-            { fechas: '20–23 ene 2026', pieza: 'P2', monto: '$90.000', canal: 'booking' }
-          ],
-          notas: [{ fecha: '10-jun-2026', texto: 'Cliente frecuente, muy ordenado. Pidió cuna para su próxima visita.' }],
-          inactivaMeses: 1
-        },
-        {
-          id: 'csoto', nombre: 'C. Soto', num_estadias: 1, fecha_ultima_estadia: '02-ene-2026',
-          pieza_preferida: 'P2', etiqueta: null, consentimiento_marketing: true,
-          total_gastado: '$85.000',
-          estadias: [{ fechas: '30–31 dic 2025', pieza: 'P2', monto: '$85.000', canal: 'directo' }],
-          notas: [{ fecha: '02-ene-2026', texto: 'Sin estadías desde hace 6 meses — candidata a campaña de reactivación.' }],
-          inactivaMeses: 6
-        },
-        {
-          id: 'ribarra', nombre: 'R. Ibarra', num_estadias: 2, fecha_ultima_estadia: '18-may-2026',
-          pieza_preferida: 'P1', etiqueta: 'moroso', consentimiento_marketing: false,
-          total_gastado: '$150.000',
-          estadias: [
-            { fechas: '15–18 may 2026', pieza: 'P1', monto: '$75.000', canal: 'whatsapp' },
-            { fechas: '03–05 feb 2026', pieza: 'P1', monto: '$75.000', canal: 'whatsapp' }
-          ],
-          notas: [{ fecha: '18-may-2026', texto: 'Pago de la última estadía atrasado 20 días. No arrendar sin depósito por adelantado.' }],
-          inactivaMeses: 2
+      var CLIENTES = [];
+
+      function formatearCLP(numero) {
+        var valor = Math.round(numero || 0);
+        var signo = valor < 0 ? '-' : '';
+        var texto = Math.abs(valor).toString();
+        var partes = [];
+        while (texto.length > 3) {
+          partes.unshift(texto.slice(-3));
+          texto = texto.slice(0, -3);
         }
-      ];
+        partes.unshift(texto);
+        return signo + '$' + partes.join('.');
+      }
+
+      function mostrarErrorClientes(mensaje) {
+        document.getElementById('alerta-clientes').innerHTML =
+          '<div class="oasis-alerta oasis-alerta--error">' + mensaje + '</div>';
+      }
+
+      function ocultarSpinnerClientes() {
+        document.getElementById('spinner-clientes').classList.add('oasis-spinner-overlay--oculto');
+      }
+
+      /** `google.script.run.obtenerClientes()` -- única carga de datos de
+       * esta pantalla (tabla, reactivación y ficha de detalle comparten el
+       * mismo arreglo `CLIENTES` en memoria, mismo criterio que
+       * `obtenerReservas`/`obtenerPiezas`, F5.8/F5.9). */
+      function cargarClientes() {
+        google.script.run
+          .withSuccessHandler(function (clientesRecibidos) {
+            CLIENTES = clientesRecibidos || [];
+            pintarTablaClientes();
+            pintarReactivacion();
+            ocultarSpinnerClientes();
+          })
+          .withFailureHandler(function (error) {
+            document.getElementById('cuerpo-clientes').innerHTML = '<tr><td colspan="6">No se pudieron cargar los clientes.</td></tr>';
+            mostrarErrorClientes('Error al cargar clientes: ' + (error && error.message ? error.message : error));
+            ocultarSpinnerClientes();
+          })
+          .obtenerClientes();
+      }
 
       function badgeEtiqueta(etiqueta) {
         if (!etiqueta) return '<span class="oasis-badge oasis-badge--neutro">—</span>';
@@ -149,29 +223,56 @@
         return '<span class="oasis-badge oasis-badge--' + (mapa[etiqueta] || 'neutro') + '">' + etiqueta + '</span>';
       }
 
+      // F5.17 — fix "'Consentimiento Marketing' sin contraste": antes se
+      // mostraba como texto plano ("sí"/"no") en la tabla y como valor de
+      // una tarjeta KPI siempre `.oasis-card--acento` (tono "positivo"
+      // sin importar el valor real). Se reemplaza por un badge explícito
+      // con los mismos tokens verificados que `badgeEtiqueta` (exito/
+      // neutro), para diferenciar claramente sí/no en ambos lugares.
+      function badgeConsentimiento(consentimientoMarketing) {
+        return consentimientoMarketing
+          ? '<span class="oasis-badge oasis-badge--exito">sí</span>'
+          : '<span class="oasis-badge oasis-badge--neutro">no</span>';
+      }
+
       function pintarTablaClientes() {
-        document.getElementById('contador-clientes').textContent = CLIENTES_EJEMPLO.length;
+        document.getElementById('contador-clientes').textContent = CLIENTES.length;
         var cuerpo = document.getElementById('cuerpo-clientes');
         cuerpo.innerHTML = '';
-        CLIENTES_EJEMPLO.forEach(function (c) {
+        if (CLIENTES.length === 0) {
+          cuerpo.innerHTML = '<tr><td colspan="6">Todavía no hay clientes registrados (ni estadías reales en Reservas, ni notas en Clientes).</td></tr>';
+          return;
+        }
+        // Orden por defecto: más estadías primero (criterio del técnico
+        // §6.7 "ordenable por num_estadias/fecha_ultima_estadia/etiqueta" --
+        // esta tarjeta fija un orden razonable por defecto; no agrega
+        // controles de columna ordenable, fuera del alcance puntual de
+        // F5.11).
+        var clientesOrdenados = CLIENTES.slice().sort(function (a, b) {
+          return (b.num_estadias || 0) - (a.num_estadias || 0);
+        });
+        clientesOrdenados.forEach(function (c) {
           var fila = document.createElement('tr');
           fila.style.cursor = 'pointer';
-          fila.onclick = function () { abrirDetalleCliente(c.id); };
+          fila.onclick = function () { abrirDetalleCliente(c.telefono); };
           fila.innerHTML =
             '<td>' + c.nombre + '</td>' +
             '<td>' + c.num_estadias + '</td>' +
-            '<td>' + c.fecha_ultima_estadia + '</td>' +
-            '<td>' + c.pieza_preferida + '</td>' +
+            '<td>' + (c.fecha_ultima_estadia || '—') + '</td>' +
+            '<td>' + (c.pieza_preferida || '—') + '</td>' +
             '<td>' + badgeEtiqueta(c.etiqueta) + '</td>' +
-            '<td>' + (c.consentimiento_marketing ? 'sí' : 'no') + '</td>';
+            '<td>' + badgeConsentimiento(c.consentimiento_marketing) + '</td>';
           cuerpo.appendChild(fila);
         });
       }
 
       function pintarReactivacion() {
+        // Regla de negocio explícita (técnico §6.3/§6.7): moroso/
+        // no_arrendar NUNCA son seleccionables para reactivación, aunque
+        // cumplan el filtro de inactividad de 3-6 meses.
         var EXCLUIDAS = ['moroso', 'no_arrendar'];
-        var candidatas = CLIENTES_EJEMPLO.filter(function (c) {
-          return c.inactivaMeses >= 3 && c.inactivaMeses <= 6 &&
+        var candidatas = CLIENTES.filter(function (c) {
+          return c.inactivaMeses !== null && c.inactivaMeses >= 3 && c.inactivaMeses <= 6 &&
             c.consentimiento_marketing &&
             EXCLUIDAS.indexOf(c.etiqueta) === -1;
         });
@@ -187,48 +288,124 @@
         }).join('');
       }
 
-      function abrirDetalleCliente(id) {
-        var c = CLIENTES_EJEMPLO.filter(function (x) { return x.id === id; })[0];
+      // Cliente actualmente abierto en la vista de detalle -- lo usa
+      // `guardarNotaCliente()` para saber a quién (telefono/nombre)
+      // persistir la nota nueva (F5.17).
+      var clienteDetalleActual = null;
+
+      function abrirDetalleCliente(telefono) {
+        var c = CLIENTES.filter(function (x) { return x.telefono === telefono; })[0];
         if (!c) return;
+        clienteDetalleActual = c;
         document.getElementById('vista-lista-clientes').style.display = 'none';
         document.getElementById('vista-detalle-cliente').style.display = 'block';
         document.getElementById('cliente-titulo').textContent = c.nombre;
-        document.getElementById('cliente-pieza-pref').textContent = c.pieza_preferida;
-        document.getElementById('cliente-total-gastado').textContent = c.total_gastado;
+        document.getElementById('cliente-pieza-pref').textContent = c.pieza_preferida || '—';
+        document.getElementById('cliente-total-gastado').textContent = formatearCLP(c.total_gastado);
         document.getElementById('cliente-num-estadias').textContent = c.num_estadias;
-        document.getElementById('cliente-mkt').textContent = c.consentimiento_marketing ? 'Sí' : 'No';
 
+        // F5.17 — fix "'Consentimiento Marketing' sin contraste": badge
+        // en vez de texto plano, y `.oasis-card--acento` solo cuando el
+        // valor real es "sí" (ver nota de diseño en Estilos.html).
+        document.getElementById('cliente-mkt').innerHTML = badgeConsentimiento(c.consentimiento_marketing);
+        var tarjetaMkt = document.getElementById('cliente-mkt-tarjeta');
+        tarjetaMkt.classList.toggle('oasis-card--acento', !!c.consentimiento_marketing);
+
+        // F5.11 — historial de estadías real (cruce con Reservas, calculado
+        // en el servidor por `ClientesServidor.gs`), ya viene ordenado más
+        // reciente primero.
         var estadias = document.getElementById('cliente-estadias');
-        estadias.innerHTML = '';
+        estadias.innerHTML = c.estadias.length ? '' : '<tr><td colspan="4">Sin estadías registradas.</td></tr>';
         c.estadias.forEach(function (e) {
           var fila = document.createElement('tr');
-          fila.innerHTML = '<td>' + e.fechas + '</td><td>' + e.pieza + '</td><td>' + e.monto + '</td><td>' + e.canal + '</td>';
+          fila.innerHTML = '<td>' + e.fechas + '</td><td>' + e.pieza + '</td><td>' + formatearCLP(e.monto) + '</td><td>' + e.canal + '</td>';
           estadias.appendChild(fila);
         });
 
+        document.getElementById('cliente-nota-texto').value = '';
+        document.getElementById('cliente-nota-estado').textContent = '';
+
+        // F5.11/F5.17 — notas: primero se pintan las que ya trajo
+        // `obtenerClientes()` (respuesta inmediata, sin segundo viaje al
+        // servidor), y de inmediato se re-piden a `ClientesServidor.gs`
+        // (`obtenerNotasCliente`) para cubrir el caso borde de una nota
+        // agregada por otro dueño entre la carga de la lista y este click.
+        pintarNotasCliente(c.notas);
+        google.script.run
+          .withSuccessHandler(function (notasReales) {
+            if (notasReales && notasReales.length > 0) {
+              pintarNotasCliente(notasReales.map(function (n) {
+                return { fecha: n.fecha, texto: n.texto };
+              }));
+            }
+          })
+          .withFailureHandler(function (error) {
+            // No se sobrescriben las notas de EJEMPLO ya pintadas -- solo
+            // se avisa, sin bloquear la vista (mismo criterio que
+            // `mostrarError` de Piezas.html, pero sin tapar el detalle).
+            document.getElementById('cliente-nota-estado').textContent =
+              'No se pudieron cargar notas reales: ' + (error && error.message ? error.message : error);
+          })
+          .obtenerNotasCliente(c.telefono);
+      }
+
+      function pintarNotasCliente(listaNotas) {
         var notas = document.getElementById('cliente-notas');
-        notas.innerHTML = c.notas.length ? '' : '<p class="oasis-texto-tenue">Sin notas registradas.</p>';
-        c.notas.forEach(function (n) {
+        notas.innerHTML = listaNotas.length ? '' : '<p class="oasis-texto-tenue">Sin notas registradas.</p>';
+        listaNotas.forEach(function (n) {
           var fila = document.createElement('div');
           fila.style.borderBottom = '1px solid var(--color-borde)';
           fila.style.padding = 'var(--espacio-2) 0';
-          fila.innerHTML = '<div class="oasis-texto-tenue" style="font-size:var(--texto-xs);">' + n.fecha + '</div><div>' + n.texto + '</div>';
+          fila.innerHTML = '<div class="oasis-texto-tenue" style="font-size:var(--texto-xs);">' + (n.fecha || '') + '</div><div>' + n.texto + '</div>';
           notas.appendChild(fila);
         });
       }
 
+      /**
+       * F5.17 — `google.script.run.agregarNotaCliente` (única
+       * funcionalidad nueva real de esta tarjeta): persiste la nota en la
+       * hoja `Clientes` (webapp/ClientesServidor.gs) y repinta la lista
+       * con la respuesta real del servidor (más reciente primero).
+       */
+      function guardarNotaCliente() {
+        if (!clienteDetalleActual) return;
+        var texto = document.getElementById('cliente-nota-texto').value.trim();
+        var estado = document.getElementById('cliente-nota-estado');
+        if (!texto) {
+          estado.textContent = 'Escribe el texto de la nota antes de guardar.';
+          return;
+        }
+        estado.textContent = 'Guardando…';
+        google.script.run
+          .withSuccessHandler(function (notasActualizadas) {
+            pintarNotasCliente((notasActualizadas || []).map(function (n) {
+              return { fecha: n.fecha, texto: n.texto };
+            }));
+            document.getElementById('cliente-nota-texto').value = '';
+            estado.textContent = 'Nota guardada.';
+          })
+          .withFailureHandler(function (error) {
+            estado.textContent = 'Error al guardar la nota: ' + (error && error.message ? error.message : error);
+          })
+          .agregarNotaCliente({
+            telefono: clienteDetalleActual.telefono,
+            nombre: clienteDetalleActual.nombre,
+            texto: texto
+          });
+      }
+
       function cerrarDetalleCliente() {
+        clienteDetalleActual = null;
         document.getElementById('vista-lista-clientes').style.display = 'block';
         document.getElementById('vista-detalle-cliente').style.display = 'none';
       }
 
       function enviarAprobacion() {
         document.getElementById('alerta-clientes').innerHTML =
-          '<div class="oasis-alerta oasis-alerta--info">La lista quedaría pendiente de aprobación de los dueños; el envío real de la campaña sigue las reglas de plantilla "marketing" de Meta y el consentimiento de la Ley 21.719 (técnico §6.5) — no se dispara automáticamente. Pendiente de integración real (F5.6).</div>';
+          '<div class="oasis-alerta oasis-alerta--info">La lista quedaría pendiente de aprobación de los dueños; el envío real de la campaña sigue las reglas de plantilla "marketing" de Meta y el consentimiento de la Ley 21.719 (técnico §6.5) — no se dispara automáticamente desde esta pantalla (fuera de alcance de F5.11, es Fase 4/F4.6).</div>';
       }
 
-      pintarTablaClientes();
-      pintarReactivacion();
+      cargarClientes();
     </script>
   </body>
 </html>

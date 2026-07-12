@@ -746,6 +746,109 @@ distintos que reforzaran esa distinción.
   5. Confirmar doble-click en "Confirmar pago" y en "Generar recibo" no
      produce registros/recibos duplicados.
 
+## Historia F5.16.c — Multas separadas de recibos + histórico combinado
+
+Ref.: técnico §6.7, módulo 3 (subtarea 3/3 de F5.16, depende de F5.16.b
+✅ Hecho). Antes de esta tarjeta no existía ningún concepto de "multa" en
+el modelo de datos: solo `Recibos` (contraparte de un pago real) y `Pagos`
+(F5.16.b, corrección de diseño). Una multa es un cargo que el dueño aplica
+a un contrato mensual (incumplimiento de política, daño, atraso),
+independiente de si el arrendatario ya la pagó — por eso se modela como
+una hoja propia y no como una fila más de `Recibos`/`Pagos`.
+
+**Qué se agregó:**
+
+1. **Hoja nueva `Multas`** (`scripts/esquema_sheets.py`), mismo patrón que
+   `Recibos`/`Pagos`: `id_multa` (uuid), `id_reserva`, `id_pieza`,
+   `fecha_registro` (marca de tiempo de alta en el sistema), `fecha_multa`
+   (fecha del hecho que la origina), `monto`, `motivo`, `estado`
+   (`pendiente`/`pagada`/`anulada` — regla transversal "cancelar, no
+   borrar" de técnico §6.7: una multa mal registrada se anula, nunca se
+   borra la fila), `registrado_por` (correo del dueño), `fecha_pago`
+   (vacía hasta que pasa a `pagada`). Se crea de forma perezosa (lazy) en
+   su primer uso, igual que `Recibos`/`Pagos`/`Auditoria`.
+2. **`AlojamientosMensualesServidor.gs`**: `registrarMulta(datos)` (alta,
+   nace en `pendiente`, **no toca `pagado_hasta`** ni genera un folio de
+   `Recibos` — es un cargo aparte del arriendo), `obtenerMultasDeContrato
+   (idReserva)` (histórico, más reciente primero, mismo patrón que
+   `obtenerPagosDeContrato`), `marcarMultaPagada(datos)` (solo desde
+   `pendiente`) y `anularMulta(datos)` (desde cualquier estado salvo
+   `anulada`, regla "cancelar, no borrar"). Todas con
+   `requerirAcceso_()`/`registrarAuditoria_()`, mismo patrón que el resto
+   del archivo.
+3. **`obtenerHistoricoDeContrato(idReserva)`** (nueva): combina `Pagos`,
+   `Recibos` y `Multas` de un contrato en una sola línea de tiempo,
+   ordenada de más reciente a más antiguo. Cada elemento se normaliza a
+   `{tipo, fecha, monto, estado, detalle}` para que el cliente pinte una
+   lista única sin conocer los tres modelos de datos distintos — la fecha
+   de orden es la más significativa de cada tipo (`fecha_pago` en pagos,
+   `fecha_generacion` en recibos, `fecha_multa` en multas).
+4. **`AlojamientosMensuales.html`**: dos tarjetas nuevas bajo el detalle
+   de contrato existente — "Multas" (formulario colapsable "Registrar
+   multa" + histórico con acciones "Marcar pagada"/"Anular", mismo estilo
+   que "Histórico de pagos") e "Histórico combinado" (línea de tiempo de
+   solo lectura, un badge de color por tipo de movimiento). Ambas se
+   repintan junto con el resto del detalle al abrir un contrato
+   (`abrirDetalle`) y tras cada acción sobre una multa.
+
+**Decisión de diseño no cubierta por el diseño original** (registrada
+también en técnico §6.7 y en el encabezado de
+`scripts/esquema_sheets.py`, hoja `Multas`): se descartó modelar la multa
+como una fila más de `Recibos` con un campo `tipo` porque un recibo
+siempre representa dinero ya recibido y una multa nace como un cargo
+pendiente — mezclarlas habría forzado a `Recibos` a aceptar estados que no
+le corresponden (p. ej. "pendiente de pago" no es un estado válido de un
+recibo, que solo existe una vez que hubo un pago real detrás). El
+histórico combinado resuelve la necesidad de negocio de "verlas juntas"
+sin pagar el costo de mezclar los modelos de datos.
+
+### Validación realizada en esta tarjeta (F5.16.c)
+
+- Balance de etiquetas HTML de `AlojamientosMensuales.html`
+  (`html.parser`): 0 errores.
+- `node --check` sobre `AlojamientosMensualesServidor.gs` (copiado a
+  `.js` temporal) y sobre el `<script>` cliente de
+  `AlojamientosMensuales.html` (extraído a un `.js` temporal): ambos
+  sintácticamente JS válido. Misma limitación de siempre: no valida
+  `SpreadsheetApp`/`LockService`/`Session`, sin intérprete fuera del
+  runtime real de Apps Script.
+- 173/173 pruebas automatizadas de Python (`pytest tests/ -q`) pasan,
+  incluidas las dos pruebas nuevas
+  (`test_multas_tiene_columnas_del_modelo_de_datos`,
+  `test_multas_estado_tiene_valores_del_documento_tecnico`) en
+  `tests/test_esquema_sheets.py`. El cambio de esquema (hoja `Multas`
+  nueva) es puramente aditivo — no hizo falta modificar ninguna prueba
+  existente.
+- **No se ejecutó `python scripts/setup_sheets.py` contra el spreadsheet
+  real en esta sesión** (a diferencia de la corrección de F5.16.b, donde
+  sí se hizo): esta sesión no tuvo acceso a las credenciales/sesión real
+  del PO. La hoja `Multas` de todos modos queda disponible de inmediato
+  por creación perezosa (lazy) en su primer uso desde la Web App, mismo
+  criterio que `Recibos`/`Pagos`/`Auditoria` — no bloquea el uso, solo
+  deja el desplegable nativo de Sheets para `Multas.estado` sin
+  aprovisionar hasta que el PO vuelva a ejecutar el script (idempotente).
+- **No se validó en vivo dentro de Apps Script**: `AlojamientosMensualesServidor.gs`
+  y `AlojamientosMensuales.html` actualizados todavía no se subieron con
+  `clasp push` al proyecto real. **Pendiente exclusivo del PO** antes de
+  dar F5.16.c por completamente validada:
+  1. `clasp push` (o pegar el contenido actualizado directamente en el
+     editor de `script.google.com`).
+  2. Opcional pero recomendado: volver a ejecutar
+     `python scripts/setup_sheets.py` (idempotente) para que el
+     desplegable `estado` de `Multas` quede provisionado de forma nativa.
+  3. Registrar una multa de prueba sobre un contrato con pago
+     ya registrado y confirmar que: (a) `Reservas.pagado_hasta` NO cambia,
+     (b) aparece en "Multas" del detalle del contrato en estado
+     "pendiente", (c) aparece también en "Histórico combinado" junto con
+     el pago y el recibo ya generados, ordenada por fecha.
+  4. Marcar esa multa como pagada y confirmar que el badge cambia y que
+     "Histórico combinado" refleja el nuevo estado.
+  5. Registrar una segunda multa y anularla; confirmar que la fila NO
+     desaparece de `Multas` (queda en estado "anulada", regla "cancelar,
+     no borrar") y que ya no ofrece las acciones "Marcar pagada"/"Anular".
+  6. Confirmar que cada acción (registrar/marcar pagada/anular) deja una
+     fila nueva en `Auditoria` con el correo real del dueño.
+
 ## Historia F5.13 — Fix grillas responsive Dashboard
 
 Ref.: técnico §6.7. Feedback de UI/UX del PO (ver `Docs/TABLERO.md`) sobre
@@ -961,8 +1064,12 @@ para tarjetas posteriores:
    ya container-bound desde F5.1) y se invoquen desde el cliente con
    `google.script.run` — reemplazando los arreglos `*_EJEMPLO`.~~
    **Hecho para Piezas/Políticas/FAQ en F5.8** (`Auditoria.gs`,
-   `PiezasServidor.gs` — ver sección arriba). Pendiente para Reservas
-   (F5.9), Alojamientos (F5.10), Clientes (F5.11) y Dashboard (F5.12).
+   `PiezasServidor.gs` — ver sección arriba), **para Reservas en F5.9**
+   (`ReservasServidor.gs`), **para Alojamientos Mensuales en F5.16.b**
+   (`AlojamientosMensualesServidor.gs`), **para Clientes/CRM en F5.11**
+   (`ClientesServidor.gs` — ver nota de implementación en técnico §6.7)
+   y **para Dashboard en F5.12** (`DashboardServidor.gs`). No queda
+   ninguna pantalla de F5.3-F5.7 pendiente de este punto.
 2. `app/google_service.py` (backend Python del bot de WhatsApp, Fase 2)
    **no es reusable directamente** desde Apps Script/JS — son runtimes
    distintos; la lógica de disponibilidad/prereserva tendría que
@@ -1041,12 +1148,10 @@ reales en `.oasis-spinner-contenedor` y ocultan el overlay en los
 | `PoliticasFaq.html` | `obtenerPoliticas` + `obtenerFAQ` (en paralelo) | Contador `cargasPendientesPF_` (arranca en 2), `completarCargaPF_()` lo decrementa en cada éxito/error y oculta el overlay al llegar a 0. |
 | `Reservas.html` | `obtenerPiezas` + `obtenerReservas` (en paralelo) | Mismo patrón: contador `cargasPendientesReservas_`, `completarCargaReservas_()`. |
 | `AlojamientosMensuales.html` (F5.16.b) | `obtenerContratosMensuales` | Una sola llamada; contador `cargasPendientesAlojamientos_` (arranca en 1), se oculta en su propio éxito/error, mismo patrón que `Piezas.html`. |
+| `Clientes.html` (F5.11) | `obtenerClientes` | Una sola llamada; se oculta en su propio éxito/error, mismo patrón que `Piezas.html`/`AlojamientosMensuales.html`. |
 
 **Pantallas SIN spinner (decisión explícita, no es un olvido)**:
 
-- `Clientes.html` — sigue en `CLIENTES_EJEMPLO` estático, sin
-  `google.script.run` (backend real es F5.6/pendiente); no hay demora
-  real que cubrir todavía.
 - `Dashboard.html` — no tiene ninguna llamada `google.script.run`; todos
   sus datos (KPIs, gráfico, gasto LLM) son de ejemplo (backend real es
   F5.12, en Backlog).
@@ -1119,3 +1224,149 @@ de diseño ya tomada, no rutas ni archivos vivos.
   del PO**: `clasp push` y confirmar que la Web App real no rompe al no
   encontrar estas rutas (no debería, ya no hay ningún link que apunte a
   ellas) y que el sidebar ya no muestra "Guía de estilo".
+
+## Historia F5.14 — Fix grilla Reservas + modal de detalle de reserva
+
+Ref.: técnico §6.7. Dos correcciones independientes sobre `Reservas.html`
+(F5.4/F5.9):
+
+1. **Desalineación "Por confirmar" vs "Calendario"**: mismo problema que
+   F5.13 detectó en el Dashboard — la fila vivía como
+   `style="grid-template-columns: 1.6fr 1fr;"` inline en `Reservas.html`,
+   fuera de las clases `.oasis-grid--*` con breakpoint de 900px, así que
+   nunca se apilaba en mobile (la tabla quedaba angosta con scroll
+   horizontal junto al calendario). Se reemplazó por la clase nueva
+   `.oasis-grid--reservas-calendario` (misma proporción 1.6fr/1fr en
+   escritorio, agregada al `@media (max-width: 900px)` ya existente);
+   "Por confirmar" queda primero al apilarse por ser el primer `<div>` en
+   el HTML.
+2. **Modal de detalle de reserva al hacer click en un día del
+   calendario**: el calendario visual seguía siendo de "solo lectura" en
+   el sentido de que no exponía el detalle de la(s) reserva(s) detrás de
+   un día ocupado. No existía ningún patrón de modal reusable en el
+   sistema de estilo (revisado `Estilos.html`, `Piezas.html`,
+   `Clientes.html`) — se creó el primero:
+   `.oasis-modal-overlay`/`.oasis-modal` en `Estilos.html` (overlay fijo
+   y tarjeta centrada, mismo lenguaje visual que `.oasis-card`), pensado
+   para reusarse en futuras pantallas. Los días ocupados del calendario
+   (`.oasis-calendario-mini__dia--ocupado`) ganan `cursor: pointer` y un
+   `onclick` que abre el modal con los datos de esa fecha, ya presentes
+   client-side en el arreglo `reservas` (no requiere backend nuevo:
+   `nombre_huesped`, `telefono`, `id_pieza`, `fecha_inicio`/`fecha_fin`,
+   `estado` — técnico §3.2). Si el día tiene más de una reserva (varias
+   piezas/canales solapados), se listan todas dentro del mismo modal,
+   separadas por un divisor. El contenido se construye con
+   `document.createElement`/`textContent` (no `innerHTML` con datos de
+   usuario sin escapar), ya que `nombre_huesped`/`telefono`/`notas`
+   vienen de Sheets y podrían contener caracteres especiales. El modal es
+   puramente informativo — no permite confirmar/rechazar desde ahí (esa
+   acción sigue siendo exclusiva de la tabla "Por confirmar", regla de
+   oro técnico §4.3/§6.7).
+
+| Archivo | Qué cambia |
+| --- | --- |
+| `Estilos.html` | Clase nueva `.oasis-grid--reservas-calendario` (con entrada en el `@media (max-width: 900px)` ya existente); `cursor: pointer` + `:hover` en `.oasis-calendario-mini__dia--ocupado`; patrón nuevo `.oasis-modal-overlay`/`.oasis-modal` (primer uso en el sistema). |
+| `Reservas.html` | La fila "Por confirmar"/"Calendario" reemplaza el `style` inline por `.oasis-grid--reservas-calendario`; markup del modal (`#modal-detalle-dia`); `pintarCalendario()` ahora guarda `reservasPorDia` y agrega `onclick` a cada celda ocupada; funciones nuevas `abrirModalDetalleDia`/`cerrarModalDetalleDia`/`crearFilaModal_`. |
+
+### Validación realizada (F5.14)
+
+- Balance de etiquetas HTML (script Node con conteo de apertura/cierre) y
+  sintaxis del CSS (balance de llaves) sobre `Reservas.html`/`Estilos.html`:
+  sin errores.
+- `node --check` sobre el JS extraído de `Reservas.html`: sin errores de
+  sintaxis.
+- Render headless real con Microsoft Edge (`msedge --headless=new
+  --screenshot`), reconstruyendo `Reservas.html` + `Estilos.html` con un
+  shim de `google.script.run` que sirve dos reservas de ejemplo (mismo
+  método que F5.13/F5.1/F5.3-F5.7, sin proyecto real desplegado
+  todavía):
+  - Desktop (1400px): confirmado que "Por confirmar" y "Calendario"
+    quedan del mismo alto/alineación en la fila.
+  - Mobile (390px): confirmado que la fila se apila verticalmente, "Por
+    confirmar" primero.
+  - Click simulado sobre un día ocupado del calendario: confirmado que
+    abre el modal con cliente ("Juana Pérez"), badge de estado
+    ("prereserva"), teléfono, pieza, fechas y canal, coincidiendo con los
+    datos de ejemplo inyectados. Capturas generadas en el directorio
+    temporal de la sesión de desarrollo (no se commitean al repo).
+- 176/176 pruebas automatizadas de Python (`pytest tests/ -q`) siguen
+  pasando, sin regresión (esta tarjeta es puramente CSS/HTML/JS de
+  cliente, no toca `app/` ni `scripts/`).
+- **No se validó en vivo dentro de Apps Script.** **Pendiente exclusivo
+  del PO**: `clasp push` y confirmar en la Web App real que la fila
+  "Por confirmar"/"Calendario" se ve alineada y se apila en mobile, y que
+  al hacer click en un día ocupado del calendario se abre el modal con
+  los datos reales de la(s) reserva(s) de esa fecha.
+
+## Historia F5.11 — Backend real Clientes/CRM
+
+Ref.: técnico §6.7 (módulo 4) y §6.3. Reemplaza el último arreglo
+`*_EJEMPLO` que quedaba en las 5 pantallas de negocio de F5.3-F5.7:
+`CLIENTES_EJEMPLO` de `Clientes.html`. F5.17 (sesión anterior) ya había
+creado `webapp/ClientesServidor.gs` con `obtenerNotasCliente`/
+`agregarNotaCliente` (única escritura real de la pantalla hasta ese
+momento) y agregado la hoja `Clientes` a `scripts/esquema_sheets.py`;
+esta tarjeta extiende ese mismo archivo con la lectura real que faltaba:
+tabla de clientes, ficha de detalle con historial de estadías y panel de
+reactivación.
+
+**Qué se conectó y cómo:**
+
+- **Lista/tabla de clientes**: `obtenerClientes()` (nueva función de
+  servidor, `requerirAcceso_()` como guardia, sin escrituras) devuelve en
+  un solo viaje todo lo que necesita la pantalla — mismo criterio que
+  `obtenerReservas()`/`obtenerPiezas()` (F5.8/F5.9). El cliente ordena
+  por `num_estadias` descendente como orden por defecto (el técnico §6.7
+  pide una vista "ordenable"; agregar controles de columna ordenable
+  completos queda fuera del alcance puntual de esta tarjeta).
+- **Ficha con historial de estadías**: `calcularHistorialEstadiasPorTelefono_()`
+  cruza `Clientes` con `Reservas` por `telefono`, considerando "estadía
+  real" solo las filas con `estado` `confirmada`/`finalizada` (una
+  `prereserva` todavía puede caerse, una `cancelada` nunca ocurrió).
+  Calcula `num_estadias`, `total_gastado`, `fecha_ultima_estadia`,
+  `pieza_preferida` (la más repetida) y la lista de estadías (fechas,
+  pieza, monto, canal), ordenada más reciente primero.
+- **Panel de reactivación**: reutiliza el filtro que ya existía en
+  `Clientes.html` desde F5.6 (`inactivaMeses` entre 3 y 6, `consentimiento_
+  marketing` verdadero, `etiqueta` no en `[moroso, no_arrendar]`), ahora
+  sobre datos reales en vez de `CLIENTES_EJEMPLO`. La app solo prepara la
+  lista — el botón "Enviar lista a aprobación de los dueños" sigue
+  mostrando un aviso informativo, sin disparar ningún envío (eso es
+  F4.6, Fase 4, fuera de alcance).
+
+**Decisión técnica no cubierta por el diseño original** (documentada con
+más detalle en técnico §6.7): F4.2, que definiría cómo se mantienen al
+día `num_estadias`/`total_gastado`/`fecha_ultima_estadia`/
+`pieza_preferida` de `Clientes` (p. ej. vía la tool `ficha_cliente` del
+agente), sigue en Backlog. En vez de leer esas columnas directo de la
+hoja (hoy sin ningún proceso que las mantenga, salvo edición manual), se
+calculan en el servidor a partir de `Reservas`. `etiqueta`,
+`consentimiento_marketing` y `notas` sí se leen directo de `Clientes`
+(decisión humana, no derivable). La lista final es la unión de teléfonos
+con fila en `Clientes` y teléfonos vistos en `Reservas`.
+
+**Spinner de carga**: se agregó siguiendo el mismo patrón que
+`Piezas.html`/`AlojamientosMensuales.html` (una sola llamada,
+`obtenerClientes`, oculta el overlay en su propio éxito/error) — ver
+tabla actualizada en la sección "Corrección puntual — Spinner de carga"
+arriba.
+
+### Validación realizada (F5.11)
+
+- Balance de etiquetas HTML (`html.parser` de Python) sobre
+  `Clientes.html`: **0 errores**.
+- `node --check` sobre `ClientesServidor.gs` y el `<script>` cliente de
+  `Clientes.html` (extraído a un `.js` temporal): ambos sintácticamente
+  JS válido.
+- 176/176 pruebas automatizadas de Python (`pytest tests/ -q`) siguen
+  pasando, sin regresión — no se tocó `scripts/esquema_sheets.py` en
+  esta tarjeta (`Clientes` ya estaba desde F5.17).
+- **No se validó en vivo dentro de Apps Script** (no hay `clasp push` ni
+  sesión de navegador interactiva disponible en este entorno, ni datos
+  reales todavía en `Reservas`/`Clientes` del spreadsheet de producción).
+  **Pendiente exclusivo del PO**: `clasp push` y confirmar en la Web App
+  real que la tabla de clientes, la ficha de detalle (historial de
+  estadías) y el panel de reactivación muestran datos reales, y que un
+  cliente con `etiqueta = moroso` o `no_arrendar` nunca aparece en la
+  lista de reactivación aunque su última estadía caiga en el rango de
+  3-6 meses.

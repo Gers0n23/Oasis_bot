@@ -16,11 +16,15 @@
       `google.script.run` contra `webapp/AlojamientosMensualesServidor.gs`.
       Cada acción real queda en la hoja "Auditoria" (webapp/Auditoria.gs).
 
+      F5.16.c (subtarea 3/3, técnico §6.7): agrega la hoja "Multas"
+      (entidad separada de recibos/pagos, con sus propios estados
+      pendiente/pagada/anulada) y el histórico combinado de
+      recibos/pagos/multas de un contrato — ver
+      webapp/AlojamientosMensualesServidor.gs y webapp/README.md.
+
       Fuera de alcance de esta tarjeta (documentado también en
       webapp/README.md y en el encabezado del servidor):
-      - Envío del recibo por WhatsApp: depende de F2.1/F2.2 (PO).
-      - Multas separadas de recibos e histórico combinado de
-        recibos/pagos/multas: es F5.16.c.
+      - Envío del recibo/multa por WhatsApp: depende de F2.1/F2.2 (PO).
     -->
     <div class="oasis-app">
       <?!= incluir('Navegacion', {
@@ -769,13 +773,18 @@
             var html = '<h4>Multas registradas</h4>';
             multas.forEach(function (m) {
               var badge = m.estado === 'pagada' ? 'oasis-badge--exito' : (m.estado === 'anulada' ? 'oasis-badge--neutro' : 'oasis-badge--advertencia');
-              html += '<div class="oasis-flex" style="justify-content:space-between; border-bottom:1px solid var(--color-borde); padding: var(--espacio-2) 0;">' +
-                '<span>' + (m.fecha_multa || '?') + ' · ' + m.motivo + ' · ' + formatearCLP_(m.monto) + '</span>' +
-                '<span class="oasis-badge ' + badge + '">' + m.estado + '</span>' +
-                (m.estado === 'pendiente'
-                  ? '<button class="oasis-boton oasis-boton--secundario" type="button" onclick="marcarMultaPagada(\'' + m.idMulta + '\')">Marcar pagada</button>' +
-                    '<button class="oasis-boton oasis-boton--secundario" type="button" onclick="anularMultaContrato(\'' + m.idMulta + '\')">Anular</button>'
-                  : '') +
+              html += '<div class="oasis-flex oasis-flex-gap-3" style="justify-content:space-between; flex-wrap:wrap; border-bottom:1px solid var(--color-borde); padding: var(--espacio-2) 0;">' +
+                '<div style="flex:1 1 220px; min-width:0;">' +
+                  '<div>' + (m.fecha_multa || '?') + ' · ' + formatearCLP_(m.monto) + '</div>' +
+                  '<div class="oasis-texto-tenue">' + m.motivo + '</div>' +
+                '</div>' +
+                '<div class="oasis-flex oasis-flex-gap-2">' +
+                  '<span class="oasis-badge ' + badge + '">' + m.estado + '</span>' +
+                  (m.estado === 'pendiente'
+                    ? '<button class="oasis-boton oasis-boton--primario oasis-boton--icono" type="button" title="Marcar pagada" onclick="marcarMultaPagada(\'' + m.idMulta + '\')">&#10003;</button>' +
+                      '<button class="oasis-boton oasis-boton--secundario oasis-boton--icono" type="button" title="Anular multa" onclick="anularMultaContrato(\'' + m.idMulta + '\')">&#10005;</button>'
+                    : '') +
+                '</div>' +
                 '</div>';
             });
             cont.innerHTML = html;

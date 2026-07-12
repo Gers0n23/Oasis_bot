@@ -121,6 +121,43 @@ def test_multas_estado_tiene_valores_del_documento_tecnico():
     }
 
 
+def test_clientes_tiene_columnas_del_documento_tecnico():
+    # F5.17 (Web App, técnico §6.7): hoja adelantada de F4.2 solo para dar
+    # soporte real a "alta de notas de cliente" — columnas EXACTAS de
+    # técnico §3.2.
+    assert ESQUEMA_HOJAS["Clientes"].columnas == [
+        "telefono",
+        "nombre",
+        "canal_origen",
+        "fecha_primer_contacto",
+        "fecha_ultima_estadia",
+        "num_estadias",
+        "total_gastado",
+        "modalidad_preferida",
+        "pieza_preferida",
+        "notas",
+        "etiqueta",
+        "consentimiento_marketing",
+        "fecha_consentimiento",
+    ]
+
+
+def test_clientes_etiqueta_tiene_valores_del_documento_tecnico():
+    assert set(ESQUEMA_HOJAS["Clientes"].validaciones["etiqueta"]) == {
+        "frecuente",
+        "vip",
+        "moroso",
+        "no_arrendar",
+    }
+
+
+def test_clientes_consentimiento_marketing_es_si_no():
+    assert set(ESQUEMA_HOJAS["Clientes"].validaciones["consentimiento_marketing"]) == {
+        "si",
+        "no",
+    }
+
+
 def test_pagos_tiene_columnas_del_modelo_de_datos():
     # Corrección de diseño sobre F5.16.b (probado en vivo por el PO):
     # cada pago debe ser un registro individual y listable, no solo un

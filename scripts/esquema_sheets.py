@@ -316,6 +316,54 @@ ESQUEMA_HOJAS: dict[str, DefinicionHoja] = {
             "ejecutar con este esquema."
         ),
     ),
+    "Clientes": DefinicionHoja(
+        columnas=[
+            "telefono",
+            "nombre",
+            "canal_origen",
+            "fecha_primer_contacto",
+            "fecha_ultima_estadia",
+            "num_estadias",
+            "total_gastado",
+            "modalidad_preferida",
+            "pieza_preferida",
+            "notas",
+            "etiqueta",
+            "consentimiento_marketing",
+            "fecha_consentimiento",
+        ],
+        validaciones={
+            # frecuente/vip: fidelización. moroso/no_arrendar: el agente
+            # (Fase 2, §4.3/§6.3) no ofrece disponibilidad a ese número y
+            # escala silenciosamente a los dueños; la Web App (F5.6) nunca
+            # los incluye como seleccionables en la lista de reactivación
+            # aunque cumplan el filtro de inactividad.
+            "etiqueta": ["frecuente", "vip", "moroso", "no_arrendar"],
+            # Obligatorio antes de cualquier mensaje de campaña (Ley
+            # 21.719, técnico §6.5).
+            "consentimiento_marketing": ["si", "no"],
+        },
+        notas=(
+            "Hoja declarada en Docs/desarrollo_tecnico.md §3.2 (Fase 4, "
+            "F4.2), pero esa historia sigue en Backlog (Docs/TABLERO.md) "
+            "al momento de F5.17 (Web App, técnico §6.7): 'Clientes.html' "
+            "(F5.6) todavía pinta datos de EJEMPLO, no lee/escribe esta "
+            "hoja. Se agrega aquí adelantada, con las columnas EXACTAS de "
+            "técnico §3.2, únicamente para dar soporte real a la "
+            "funcionalidad nueva de F5.17 'alta de notas de cliente' "
+            "(webapp/ClientesServidor.gs, creación perezosa igual que "
+            "'Recibos'/'Pagos'/'Multas' si el spreadsheet real ya existía "
+            "sin esta hoja). El resto del CRM (lectura real de clientes, "
+            "ficha con historial de estadías real, panel de reactivación "
+            "con datos reales) sigue pendiente de F5.11/F4.2 — no "
+            "confundir esta hoja con que F4.2/F5.11 ya estén 'Hecho'. "
+            "'notas' es un campo de texto único (no una hoja de notas "
+            "separada): 'agregarNotaCliente' antepone cada nota nueva con "
+            "su fecha, separadas por un delimitador, para simular un "
+            "historial dentro de una sola celda sin expandir el modelo de "
+            "datos del documento técnico."
+        ),
+    ),
     "Multas": DefinicionHoja(
         columnas=[
             "id_multa",

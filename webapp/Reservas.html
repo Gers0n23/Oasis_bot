@@ -68,7 +68,7 @@
              recién cuando AMBAS resolvieron (éxito o error), ver
              completarCargaReservas_(). -->
         <div class="oasis-spinner-contenedor">
-        <div class="oasis-grid" style="grid-template-columns: 1.6fr 1fr;">
+        <div class="oasis-grid oasis-grid--reservas-calendario">
           <div class="oasis-card" style="padding:0;">
             <div style="padding: var(--espacio-3) var(--espacio-4); border-bottom: 1px solid var(--color-borde); font-weight: var(--peso-semi);">
               Por confirmar (<span id="contador-filtradas">0</span>)
@@ -108,7 +108,7 @@
             <div class="oasis-calendario-mini oasis-mt-2" id="calendario-dias"></div>
             <div class="oasis-flex oasis-flex-gap-2 oasis-mt-3" style="font-size: var(--texto-xs); color: var(--color-texto-secundario);">
               <span style="width:10px;height:10px;border-radius:3px;background:var(--color-error);display:inline-block;"></span>
-              ocupado (prereserva/confirmada — espejo de Calendar/iCal)
+              ocupado (prereserva/confirmada — espejo de Calendar/iCal). Haz click en un día ocupado para ver el detalle.
             </div>
           </div>
         </div>
@@ -118,6 +118,23 @@
         </div>
         </div>
       </main>
+    </div>
+
+    <!-- F5.14 — modal de detalle de reserva(s) al hacer click en un día
+         ocupado del calendario visual. El calendario sigue siendo de
+         "solo lectura" en el sentido operativo (técnico §6.7/§3.3): este
+         modal solo MUESTRA datos, no permite editar/confirmar/rechazar
+         desde aquí (eso sigue siendo exclusivo de la tabla "Por
+         confirmar"). Patrón `.oasis-modal-overlay`/`.oasis-modal`
+         reusable, definido en Estilos.html (primer uso). -->
+    <div class="oasis-modal-overlay oasis-modal-overlay--oculto" id="modal-detalle-dia" onclick="if (event.target === this) cerrarModalDetalleDia();">
+      <div class="oasis-modal">
+        <div class="oasis-modal__cabecera">
+          <h3 class="oasis-modal__titulo" id="modal-detalle-dia-titulo">Reservas del día</h3>
+          <button type="button" class="oasis-modal__cerrar" title="Cerrar" onclick="cerrarModalDetalleDia()">&times;</button>
+        </div>
+        <div class="oasis-modal__cuerpo" id="modal-detalle-dia-cuerpo"></div>
+      </div>
     </div>
 
     <script>
@@ -291,14 +308,22 @@
         document.getElementById('calendario-mes-actual').textContent = nombresMes[mes] + ' ' + anio + ' · solo lectura';
 
         var diasEnMes = new Date(anio, mes + 1, 0).getDate();
+        // F5.14 — además de marcar el día como ocupado, se guardan las
+        // reservas puntuales que caen en cada día (puede haber más de
+        // una si hay varias piezas/canales solapados) para poder abrir
+        // el modal de detalle al hacer click.
         var ocupados = {};
+        var reservasPorDia = {};
         ocupacionesPieza.forEach(function (r) {
           if (!r.fecha_inicio || !r.fecha_fin) return;
           var inicio = new Date(r.fecha_inicio + 'T00:00:00');
           var fin = new Date(r.fecha_fin + 'T00:00:00'); // fin exclusivo (técnico §3.3)
           for (var d = new Date(inicio); d < fin; d.setDate(d.getDate() + 1)) {
             if (d.getFullYear() === anio && d.getMonth() === mes) {
-              ocupados[d.getDate()] = true;
+              var numeroDia = d.getDate();
+              ocupados[numeroDia] = true;
+              if (!reservasPorDia[numeroDia]) reservasPorDia[numeroDia] = [];
+              reservasPorDia[numeroDia].push(r);
             }
           }
         });
@@ -315,8 +340,91 @@
           var celda = document.createElement('div');
           celda.className = 'oasis-calendario-mini__dia' + (ocupados[dia] ? ' oasis-calendario-mini__dia--ocupado' : '');
           celda.textContent = dia;
+          if (ocupados[dia]) {
+            var reservasDelDia = reservasPorDia[dia];
+            var fechaCeldaIso = anio + '-' + String(mes + 1).padStart(2, '0') + '-' + String(dia).padStart(2, '0');
+            celda.title = 'Ver detalle de reserva(s)';
+            celda.onclick = (function (reservasCapturadas, fechaCapturada) {
+              return function () { abrirModalDetalleDia(reservasCapturadas, fechaCapturada); };
+            })(reservasDelDia, fechaCeldaIso);
+          }
           cont.appendChild(celda);
         }
+      }
+
+      // --- Modal de detalle de reserva(s) de un día ---------------------
+      // F5.14 — se construye con DOM (createElement/textContent), no con
+      // innerHTML + concatenación, para no exponer datos de huésped
+      // (nombre_huesped, telefono, notas) sin escapar a inyección de HTML.
+      var ETIQUETA_BADGE_ESTADO_ = {
+        prereserva: 'oasis-badge--advertencia',
+        confirmada: 'oasis-badge--exito',
+        finalizada: 'oasis-badge--info',
+        cancelada: 'oasis-badge--error'
+      };
+
+      function crearFilaModal_(etiqueta, valor) {
+        var fila = document.createElement('div');
+        fila.className = 'oasis-modal__fila';
+        var spanEtiqueta = document.createElement('span');
+        spanEtiqueta.className = 'oasis-modal__etiqueta';
+        spanEtiqueta.textContent = etiqueta;
+        var spanValor = document.createElement('span');
+        spanValor.className = 'oasis-modal__valor';
+        spanValor.textContent = valor;
+        fila.appendChild(spanEtiqueta);
+        fila.appendChild(spanValor);
+        return fila;
+      }
+
+      function abrirModalDetalleDia(reservasDelDia, fechaIso) {
+        var titulo = document.getElementById('modal-detalle-dia-titulo');
+        titulo.textContent = 'Reservas del ' + fechaIso;
+
+        var cuerpo = document.getElementById('modal-detalle-dia-cuerpo');
+        cuerpo.innerHTML = '';
+
+        if (!reservasDelDia || reservasDelDia.length === 0) {
+          var vacio = document.createElement('p');
+          vacio.className = 'oasis-texto-secundario';
+          vacio.textContent = 'Sin datos de reserva para este día.';
+          cuerpo.appendChild(vacio);
+        } else {
+          reservasDelDia.forEach(function (r) {
+            var item = document.createElement('div');
+            item.className = 'oasis-modal__item';
+
+            var encabezadoItem = document.createElement('div');
+            encabezadoItem.className = 'oasis-flex';
+            encabezadoItem.style.justifyContent = 'space-between';
+            encabezadoItem.style.alignItems = 'center';
+            encabezadoItem.style.marginBottom = 'var(--espacio-2)';
+
+            var nombreHuesped = document.createElement('strong');
+            nombreHuesped.textContent = r.nombre_huesped || '(sin nombre)';
+
+            var badgeEstado = document.createElement('span');
+            badgeEstado.className = 'oasis-badge ' + (ETIQUETA_BADGE_ESTADO_[r.estado] || 'oasis-badge--neutro');
+            badgeEstado.textContent = r.estado || '—';
+
+            encabezadoItem.appendChild(nombreHuesped);
+            encabezadoItem.appendChild(badgeEstado);
+            item.appendChild(encabezadoItem);
+
+            item.appendChild(crearFilaModal_('Teléfono', r.telefono || '—'));
+            item.appendChild(crearFilaModal_('Pieza', r.id_pieza || '—'));
+            item.appendChild(crearFilaModal_('Fechas', formatearRangoFechas(r)));
+            item.appendChild(crearFilaModal_('Canal', r.canal || '—'));
+
+            cuerpo.appendChild(item);
+          });
+        }
+
+        document.getElementById('modal-detalle-dia').classList.remove('oasis-modal-overlay--oculto');
+      }
+
+      function cerrarModalDetalleDia() {
+        document.getElementById('modal-detalle-dia').classList.add('oasis-modal-overlay--oculto');
       }
 
       function confirmarReservaClick(id) {

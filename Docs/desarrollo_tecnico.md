@@ -1015,6 +1015,136 @@ Las mejoras técnicas de robustez (idempotencia, caché, tope de gasto — §4.2
 > existentes. **No se validó en vivo** dentro de Apps Script — queda
 > pendiente del PO, ver `webapp/README.md`.
 
+> **Nota de implementación (F5.12, backend real Dashboard)**: nuevo
+> `webapp/DashboardServidor.gs`, mismo patrón de `requerirAcceso_()` que
+> F5.8/F5.9/F5.16.b (sin `registrarAuditoria_()`, porque este archivo
+> solo lee/agrega datos, no escribe nada en Sheets). Una única función
+> expuesta, `obtenerResumenDashboard()`, devuelve en un solo viaje
+> `google.script.run` todo lo que pinta `Dashboard.html`: KPIs
+> (ocupación %, ingresos netos, gastos, neto), barras de ingresos por
+> pieza/canal, reservas por confirmar, próximos vencimientos y gasto
+> LLM por modelo — reemplaza todos los valores de EJEMPLO que dejó
+> F5.7. El panel "Gasto LLM por modelo" — que el tablero (F5.12)
+> marcaba bloqueado hasta que F2.11 escribiera `Metricas_Modelos` —se
+> conecta en esta misma tarjeta con datos reales, porque F2.11 ya cerró
+> esa dependencia: `obtenerGastoLlmPorModelo_()` lee la hoja con
+> EXACTAMENTE el esquema de columnas que escribe
+> `GoogleService.registrar_metrica_modelo` (`app/google_service.py`,
+> F2.11: `fecha | telefono | modelo_usado | latencia_segundos |
+> tokens_entrada | tokens_salida | costo_usd | notas`), agregando costo
+> acumulado y latencia media por `modelo_usado` sobre el histórico
+> completo (no solo el mes en curso, a diferencia de los KPIs
+> financieros, porque alimenta una decisión de comparación A/B de largo
+> plazo, no un reporte mensual). "Próximos vencimientos" reutiliza tal
+> cual `obtenerContratosMensuales()` de
+> `webapp/AlojamientosMensualesServidor.gs` (mismo scope global del
+> proyecto Apps Script) filtrando `activo && vencePronto` — no se
+> reimplementa el heurístico `esContratoMensual_` ni la regla de
+> "vence pronto".
+>
+> **Caso borde no cubierto por el diseño original** (técnico §6.2 no
+> fija fórmulas exactas de ocupación %/atribución de ingresos por
+> periodo, solo dice que el reporte semanal/mensual muestra "ingresos,
+> gastos, neto, ocupación % y piezas problema"): se documentaron y
+> aplicaron 4 decisiones de cálculo, detalladas en el encabezado de
+> `DashboardServidor.gs` — (1) el periodo siempre es el **mes en
+> curso** (huso `Session.getScriptTimeZone()`), sin selector de rango
+> todavía; (2) **ingresos** (brutos/netos) suman `monto`/`monto_neto`
+> de `Reservas` con `estado` en (`confirmada`, `finalizada`) cuya
+> `fecha_inicio` cae dentro del mes — literal a como técnico §6.2
+> describe el cálculo, sin agregar una fuente nueva; limitación
+> conocida: un contrato **mensual** activo desde un mes anterior no
+> vuelve a sumar ingreso en los meses siguientes con esta regla (su fila
+> de `Reservas` se creó una sola vez, al firmarlo) — el ingreso
+> recurrente real de esos meses vive en la hoja `Pagos` (F5.16.b), no en
+> `Reservas`; conectar `Pagos` a este KPI queda como **recomendación
+> técnica para una tarjeta futura**, no ejecutada aquí para no ampliar
+> el alcance de F5.12 más allá de "reutilizar los cálculos de técnico
+> §6.2"; (3) **ocupación %** se calculó por noches de `Reservas`
+> (`confirmada`/`finalizada`) que se **solapan** con el mes en curso
+> (a diferencia del punto 2, aquí sí importa la estadía completa, no
+> solo su inicio) sobre el total de noches disponibles (piezas activas
+> × días del mes) — se usó `Reservas` en vez de `CalendarApp` porque ya
+> se lee esa hoja para el punto 2 y evita una segunda fuente de datos
+> con cuota de API aparte; (4) **gastos**: la hoja `Gastos` (técnico
+> §3.2) **todavía no existe** en el spreadsheet real porque su tarjeta
+> de origen (F4.3, Fase 4, agente administrador + mini-ERP) sigue en
+> Backlog — se lee de forma opcional/perezosa (`obtenerHojaOpcional_`,
+> nuevo helper, análogo a `obtenerHoja_` pero devuelve `null` en vez de
+> lanzar); mientras no exista, `gastos = 0` y `gastosDisponibles =
+> false`, y el Dashboard muestra "Sin datos" en vez de un cero real (que
+> se leería como "no hubo gastos este mes", un falso negativo). Cuando
+> F4.3 cree esa hoja, `DashboardServidor.gs` ya queda listo para leerla
+> sin cambios de código.
+>
+> Validado con el mismo criterio que F5.8/F5.9/F5.16.b: balance de
+> etiquetas HTML de `Dashboard.html` con `html.parser` (0 errores);
+> `node --check` sobre `DashboardServidor.gs` y el `<script>` cliente
+> (ambos sintácticamente JS válido); 173/173 pruebas automatizadas de
+> Python siguen pasando (`pytest tests/ -q`) — sin cambios de esquema en
+> esta tarjeta (no se tocó `scripts/esquema_sheets.py`). **No se validó
+> en vivo** dentro de Apps Script (no hay `clasp push` ni sesión de
+> navegador interactiva disponible en este entorno, ni datos reales
+> todavía en `Reservas`/`Metricas_Modelos` del spreadsheet de
+> producción) — queda pendiente del PO, ver `webapp/README.md`.
+
+> **Nota de implementación (F5.11, backend real Clientes/CRM)**: se
+> extendió `webapp/ClientesServidor.gs` (F5.17 ya lo había creado, solo
+> con `obtenerNotasCliente`/`agregarNotaCliente`) con la lectura real que
+> alimenta la tabla de clientes, la ficha de detalle (historial de
+> estadías) y el panel de reactivación de `Clientes.html`, que dejan de
+> pintar `CLIENTES_EJEMPLO`. Mismo patrón de `requerirAcceso_()` que
+> F5.8/F5.9/F5.16.b/F5.12; sin escrituras nuevas (esta tarjeta es de solo
+> lectura, la única escritura de la pantalla sigue siendo
+> `agregarNotaCliente` de F5.17).
+>
+> **Decisión técnica no cubierta por el diseño original**: F4.2 (Fase 4)
+> es la tarjeta que definiría cómo se mantienen al día
+> `num_estadias`/`total_gastado`/`fecha_ultima_estadia`/
+> `pieza_preferida` de `Clientes` (p. ej. vía la tool `ficha_cliente` del
+> agente), pero sigue en Backlog. Hoy la única escritura real sobre
+> `Clientes` (`agregarNotaCliente`, F5.17) nunca toca esas columnas, así
+> que confiar en ellas directamente habría mostrado ceros/vacíos
+> permanentes salvo que alguien las editara a mano en la hoja. Se optó
+> por **calcularlas en el servidor a partir de `Reservas`** (fuente de
+> verdad real de qué estadías ocurrieron), cruzando por `telefono`
+> (`calcularHistorialEstadiasPorTelefono_`): cuentan como "estadía real"
+> las filas con `estado` `confirmada`/`finalizada` (una `prereserva`
+> todavía puede caerse; una `cancelada` nunca ocurrió). `etiqueta`,
+> `consentimiento_marketing` y `notas` sí se leen directo de `Clientes`,
+> porque son decisiones humanas, no derivables de `Reservas`.
+> `construirListaClientes_()` arma la lista como la **unión** de
+> teléfonos con fila en `Clientes` y teléfonos vistos en `Reservas` (un
+> huésped con estadías reales pero sin fila propia todavía en `Clientes`
+> igual aparece, con etiqueta/consentimiento vacíos hasta que un dueño
+> los defina). Cuando F4.2 exista y mantenga esas columnas de forma
+> proactiva, este cálculo derivado seguirá siendo correcto —
+> simplemente pasará a coincidir con lo que F4.2 hubiera escrito; no es
+> necesario tocar `ClientesServidor.gs` en ese momento.
+>
+> Regla de negocio explícita de esta tarjeta, aplicada en
+> `Clientes.html` (`pintarReactivacion`, ya existía desde F5.6 sobre
+> datos de EJEMPLO, ahora sobre `CLIENTES` reales): clientes con
+> `etiqueta` `moroso`/`no_arrendar` **nunca** son seleccionables en el
+> panel de reactivación aunque su `inactivaMeses` caiga en el rango 3-6 y
+> tengan `consentimiento_marketing = si` — mismo criterio que técnico
+> §6.3 exige para el agente de WhatsApp. La pantalla sigue sin disparar
+> ningún envío de campaña (el botón "Enviar lista a aprobación de los
+> dueños" solo muestra un aviso informativo, sin acción real — eso es
+> F4.6, Fase 4, explícitamente fuera de alcance).
+>
+> Validado con el mismo criterio que F5.8/F5.9/F5.16.b/F5.12: balance de
+> etiquetas HTML de `Clientes.html` con `html.parser` (0 errores);
+> `node --check` sobre `ClientesServidor.gs` y el `<script>` cliente
+> (ambos sintácticamente JS válido); 176/176 pruebas automatizadas de
+> Python siguen pasando (`pytest tests/ -q`) — sin cambios de esquema en
+> esta tarjeta (`Clientes` ya estaba en `scripts/esquema_sheets.py` desde
+> F5.17). **No se validó en vivo** dentro de Apps Script (no hay
+> `clasp push` ni sesión de navegador interactiva disponible en este
+> entorno, ni datos reales todavía en `Reservas`/`Clientes` del
+> spreadsheet de producción) — queda pendiente del PO, ver
+> `webapp/README.md`.
+
 ---
 
 ## 7. Riesgos técnicos y mitigaciones
